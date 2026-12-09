@@ -1,7 +1,12 @@
 import axios from 'axios';
 
+// Set VITE_API_URL at build time (e.g. https://your-api.onrender.com/api).
+const baseURL = (
+  import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+).replace(/\/+$/, '');
+
 export const api = axios.create({
-  baseURL: 'http://localhost:5000/api',
+  baseURL,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',

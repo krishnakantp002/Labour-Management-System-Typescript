@@ -2,13 +2,22 @@ import fs from 'fs';
 import path from 'path';
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
+import { buildMysqlConnectionOptions } from '../src/config/dbOptions';
 
 dotenv.config();
 
 async function migrate() {
   console.log('🚀 Starting database migration (MySQL)...\n');
 
-  const connection = await mysql.createConnection(process.env.DATABASE_URL!);
+  const connOptions = buildMysqlConnectionOptions(process.env.DATABASE_URL!);
+  const targetDb = connOptions.database;
+  const { database: _ignored, ...serverOptions } = connOptions;
+  const connection = await mysql.createConnection(serverOptions);
+
+  if (targetDb) {
+    await connection.query(`CREATE DATABASE IF NOT EXISTS \`${targetDb.replace(/`/g, '')}\``);
+    await connection.changeUser({ database: targetDb });
+  }
 
   const migrationsDir = path.join(__dirname, 'migrations');
   const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();

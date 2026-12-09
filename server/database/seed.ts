@@ -2,13 +2,14 @@ import mysql from 'mysql2/promise';
 import bcrypt from 'bcrypt';
 import dotenv from 'dotenv';
 import { v4 as uuidv4 } from 'uuid';
+import { buildMysqlConnectionOptions } from '../src/config/dbOptions';
 
 dotenv.config();
 
 async function seed() {
   console.log('🌱 Starting database seeding (MySQL)...\n');
 
-  const connection = await mysql.createConnection(process.env.DATABASE_URL!);
+  const connection = await mysql.createConnection(buildMysqlConnectionOptions(process.env.DATABASE_URL!));
 
   try {
     await connection.beginTransaction();

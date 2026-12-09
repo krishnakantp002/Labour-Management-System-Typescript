@@ -1,13 +1,9 @@
 import mysql, { Pool, Connection } from 'mysql2/promise';
 import { config } from './index';
+import { buildMysqlPoolOptions } from './dbOptions';
 import logger from '../utils/logger';
 
-const pool = mysql.createPool({
-  uri: config.databaseUrl,
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0
-});
+const pool = mysql.createPool(buildMysqlPoolOptions(config.databaseUrl));
 
 export async function query<T extends object = any>(
   text: string,
