@@ -1,4 +1,4 @@
-import { query } from '../../config/database';
+import { query, transaction } from '../../config/database';
 import { v4 as uuidv4 } from 'uuid';
 import {
   CreateWorkerInput,
@@ -7,6 +7,8 @@ import {
   ListWorkersQuery,
 } from './workers.schema';
 
+type PartitionType = 'PRODUCTION' | 'LOADING';
+
 interface WorkerRow {
   id: string;
   worker_id: string;
@@ -14,15 +16,49 @@ interface WorkerRow {
   phone: string | null;
   photo_url: string | null;
   status: string;
-  partition_type: 'PRODUCTION' | 'LOADING';
+  partition_type: PartitionType;
   remarks: string | null;
   created_by_id: string;
   created_at: Date;
   updated_at: Date;
+  partition_types_csv?: string | null;
+  today_attendance?: string | null;
+  balance?: string;
+  total_earned?: string;
+  production_earned?: string;
+  loading_earned?: string;
 }
 
 interface CountRow {
   count: string;
+}
+
+const PARTITION_ORDER: PartitionType[] = ['PRODUCTION', 'LOADING'];
+
+/**
+ * Turn whatever the client sent (`partitionTypes` or the legacy
+ * `partitionType`) into a clean, ordered, duplicate-free role list.
+ */
+function normalizeRoles(input: { partitionTypes?: string[]; partitionType?: string }): PartitionType[] {
+  const raw = input.partitionTypes?.length
+    ? input.partitionTypes
+    : input.partitionType
+      ? [input.partitionType]
+      : [];
+
+  const selected = new Set(raw);
+  return PARTITION_ORDER.filter((role) => selected.has(role));
+}
+
+/** Rebuild a role list from the comma-separated aggregate, with a fallback. */
+function parseRoles(csv: string | null | undefined, fallback?: string | null): PartitionType[] {
+  const parsed = (csv || '')
+    .split(',')
+    .map((role) => role.trim())
+    .filter(Boolean) as PartitionType[];
+
+  if (parsed.length > 0) return PARTITION_ORDER.filter((role) => parsed.includes(role));
+  return fallback ? [fallback as PartitionType] : [];
 }
 
 async function generateWorkerId(): Promise<string> {
@@ -35,13 +71,29 @@ async function generateWorkerId(): Promise<string> {
 }
 
 export async function createWorker(input: CreateWorkerInput, createdById: string) {
+  const roles = normalizeRoles(input);
+  if (roles.length === 0) {
+    throw Object.assign(new Error('Select at least one role'), { statusCode: 400 });
+  }
+
   const workerId = await generateWorkerId();
   const id = uuidv4();
-  await query(
-    `INSERT INTO workers (id, worker_id, name, phone, partition_type, remarks, created_by_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [id, workerId, input.name, input.phone || null, input.partitionType, input.remarks || null, createdById]
-  );
+
+  await transaction(async (client) => {
+    await client.query(
+      `INSERT INTO workers (id, worker_id, name, phone, partition_type, remarks, created_by_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [id, workerId, input.name, input.phone || null, roles[0], input.remarks || null, createdById]
+    );
+
+    for (const role of roles) {
+      await client.query(
+        `INSERT INTO worker_partitions (worker_id, partition_type) VALUES (?, ?)`,
+        [id, role]
+      );
+    }
+  });
+
   return getWorkerById(id);
 }
 
@@ -61,8 +113,12 @@ export async function getWorkers(filters: ListWorkersQuery) {
     params.push(status);
   }
 
+  // Membership test, so a worker holding both roles matches either filter.
   if (partitionType) {
-    conditions.push(`w.partition_type = ?`);
+    conditions.push(
+      `EXISTS (SELECT 1 FROM worker_partitions wp_filter
+               WHERE wp_filter.worker_id = w.id AND wp_filter.partition_type = ?)`
+    );
     params.push(partitionType);
   }
 
@@ -87,15 +143,23 @@ export async function getWorkers(filters: ListWorkersQuery) {
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
   const today = d.toISOString().split('T')[0];
 
-  const dataResult = await query<WorkerRow & { today_attendance?: string, balance: string }>(
+  const dataResult = await query<WorkerRow>(
     `SELECT w.*, u.name AS created_by_name, a.status AS today_attendance,
-            COALESCE(earned.total, 0) - COALESCE(paid.total, 0) - COALESCE(extra.total, 0) AS balance
+            COALESCE(earned.total, 0) - COALESCE(paid.total, 0) - COALESCE(extra.total, 0) AS balance,
+            COALESCE(earned.total, 0) AS total_earned,
+            COALESCE(earned.production, 0) AS production_earned,
+            COALESCE(earned.loading, 0) AS loading_earned,
+            roles.partition_types_csv
      FROM workers w
      LEFT JOIN users u ON w.created_by_id = u.id
      LEFT JOIN attendance a ON w.id = a.worker_id AND a.date = ?
      LEFT JOIN (
-       SELECT worker_id, SUM(amount) AS total
-       FROM work_entries GROUP BY worker_id
+       SELECT worker_id,
+              SUM(amount) AS total,
+              SUM(CASE WHEN partition_type = 'PRODUCTION' THEN amount ELSE 0 END) AS production,
+              SUM(CASE WHEN partition_type = 'LOADING' THEN amount ELSE 0 END) AS loading
+       FROM work_entries
+       GROUP BY worker_id
      ) earned ON earned.worker_id = w.id
      LEFT JOIN (
        SELECT worker_id, SUM(amount) AS total
@@ -105,14 +169,30 @@ export async function getWorkers(filters: ListWorkersQuery) {
        SELECT worker_id, SUM(amount) AS total
        FROM extra_payments GROUP BY worker_id
      ) extra ON extra.worker_id = w.id
+     LEFT JOIN (
+       SELECT worker_id,
+              GROUP_CONCAT(partition_type ORDER BY FIELD(partition_type, 'PRODUCTION', 'LOADING')) AS partition_types_csv
+       FROM worker_partitions
+       GROUP BY worker_id
+     ) roles ON roles.worker_id = w.id
      ${whereClause}
      ORDER BY ${sortColumn} ${order}
      LIMIT ? OFFSET ?`,
     [today, ...params, limit, offset]
   );
 
+  const workers = dataResult.rows.map((row) => ({
+    ...row,
+    partition_types: parseRoles(row.partition_types_csv, row.partition_type),
+    earnings: {
+      production: parseFloat(row.production_earned || '0'),
+      loading: parseFloat(row.loading_earned || '0'),
+      total: parseFloat(row.total_earned || '0'),
+    },
+  }));
+
   return {
-    workers: dataResult.rows,
+    workers,
     total,
     page,
     limit,
@@ -121,7 +201,10 @@ export async function getWorkers(filters: ListWorkersQuery) {
 
 export async function getWorkerById(id: string) {
   const result = await query<WorkerRow>(
-    `SELECT w.*, u.name AS created_by_name
+    `SELECT w.*, u.name AS created_by_name,
+            (SELECT GROUP_CONCAT(wp.partition_type ORDER BY FIELD(wp.partition_type, 'PRODUCTION', 'LOADING'))
+             FROM worker_partitions wp
+             WHERE wp.worker_id = w.id) AS partition_types_csv
      FROM workers w
      LEFT JOIN users u ON w.created_by_id = u.id
      WHERE w.id = ?`,
@@ -130,10 +213,22 @@ export async function getWorkerById(id: string) {
   if (result.rows.length === 0) {
     throw Object.assign(new Error('Worker not found'), { statusCode: 404 });
   }
-  return result.rows[0];
+
+  const row = result.rows[0];
+  return {
+    ...row,
+    partition_types: parseRoles(row.partition_types_csv, row.partition_type),
+  };
 }
 
 export async function updateWorker(id: string, input: UpdateWorkerInput) {
+  const rolesProvided = input.partitionTypes !== undefined || input.partitionType !== undefined;
+  const roles = rolesProvided ? normalizeRoles(input) : null;
+
+  if (roles !== null && roles.length === 0) {
+    throw Object.assign(new Error('Select at least one role'), { statusCode: 400 });
+  }
+
   const setClauses: string[] = [];
   const params: unknown[] = [];
 
@@ -153,19 +248,33 @@ export async function updateWorker(id: string, input: UpdateWorkerInput) {
     setClauses.push(`remarks = ?`);
     params.push(input.remarks);
   }
-  if (input.partitionType !== undefined) {
+  if (roles) {
+    // Keep the legacy column in sync with the worker's first role.
     setClauses.push(`partition_type = ?`);
-    params.push(input.partitionType);
+    params.push(roles[0]);
   }
 
   if (setClauses.length === 0) {
     throw Object.assign(new Error('No fields to update'), { statusCode: 400 });
   }
 
-  await query(
-    `UPDATE workers SET ${setClauses.join(', ')} WHERE id = ?`,
-    [...params, id]
-  );
+  await transaction(async (client) => {
+    await client.query(
+      `UPDATE workers SET ${setClauses.join(', ')} WHERE id = ?`,
+      [...params, id]
+    );
+
+    if (roles) {
+      await client.query(`DELETE FROM worker_partitions WHERE worker_id = ?`, [id]);
+      for (const role of roles) {
+        await client.query(
+          `INSERT INTO worker_partitions (worker_id, partition_type) VALUES (?, ?)`,
+          [id, role]
+        );
+      }
+    }
+  });
+
   return getWorkerById(id);
 }
 

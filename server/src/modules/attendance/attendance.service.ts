@@ -17,6 +17,25 @@ interface AttendanceRow {
   marked_by_id: string;
   created_at: Date;
   partition_type?: 'PRODUCTION' | 'LOADING';
+  partition_types_csv?: string | null;
+  partition_types?: ('PRODUCTION' | 'LOADING')[];
+}
+
+const PARTITION_ORDER = ['PRODUCTION', 'LOADING'] as const;
+
+function parsePartitionRoles(
+  csv: string | null | undefined,
+  fallback?: string | null
+): ('PRODUCTION' | 'LOADING')[] {
+  const parsed = (csv || '')
+    .split(',')
+    .map((role) => role.trim())
+    .filter(Boolean);
+
+  if (parsed.length > 0) {
+    return PARTITION_ORDER.filter((role) => parsed.includes(role));
+  }
+  return fallback === 'LOADING' ? ['LOADING'] : fallback === 'PRODUCTION' ? ['PRODUCTION'] : [];
 }
 
 interface CountRow {
@@ -124,7 +143,10 @@ export async function getAttendance(filters: AttendanceQuery) {
 
   const dataResult = await query<AttendanceRow>(
     `SELECT a.*, w.name AS worker_name, w.worker_id AS worker_code, w.partition_type,
-            u.name AS marked_by_name
+            u.name AS marked_by_name,
+            (SELECT GROUP_CONCAT(wp.partition_type ORDER BY FIELD(wp.partition_type, 'PRODUCTION', 'LOADING'))
+             FROM worker_partitions wp
+             WHERE wp.worker_id = w.id) AS partition_types_csv
      FROM attendance a
      JOIN workers w ON a.worker_id = w.id
      LEFT JOIN users u ON a.marked_by_id = u.id
@@ -135,7 +157,10 @@ export async function getAttendance(filters: AttendanceQuery) {
   );
 
   return {
-    attendance: dataResult.rows,
+    attendance: dataResult.rows.map((row) => ({
+      ...row,
+      partition_types: parsePartitionRoles(row.partition_types_csv, row.partition_type),
+    })),
     total,
     page,
     limit,
@@ -160,7 +185,10 @@ export async function getTodaySummary() {
   const summary = result.rows[0];
 
   const presentWorkers = await query<AttendanceRow>(
-    `SELECT a.*, w.name AS worker_name, w.worker_id AS worker_code, w.partition_type
+    `SELECT a.*, w.name AS worker_name, w.worker_id AS worker_code, w.partition_type,
+            (SELECT GROUP_CONCAT(wp.partition_type ORDER BY FIELD(wp.partition_type, 'PRODUCTION', 'LOADING'))
+             FROM worker_partitions wp
+             WHERE wp.worker_id = w.id) AS partition_types_csv
      FROM attendance a
      JOIN workers w ON a.worker_id = w.id
      WHERE a.date = ? AND a.status = 'PRESENT'
@@ -174,7 +202,10 @@ export async function getTodaySummary() {
     present: parseInt(summary.present, 10),
     absent: parseInt(summary.absent, 10),
     notMarked: parseInt(summary.not_marked, 10),
-    presentWorkers: presentWorkers.rows,
+    presentWorkers: presentWorkers.rows.map((row) => ({
+      ...row,
+      partition_types: parsePartitionRoles(row.partition_types_csv, row.partition_type),
+    })),
   };
 }
 

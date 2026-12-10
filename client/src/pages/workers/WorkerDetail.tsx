@@ -26,13 +26,23 @@ interface WorkerInfo {
   phone: string | null;
   status: 'ACTIVE' | 'INACTIVE';
   partition_type: 'PRODUCTION' | 'LOADING';
+  partition_types?: ('PRODUCTION' | 'LOADING')[];
   remarks: string | null;
   created_at: string;
+}
+
+type PartitionType = 'PRODUCTION' | 'LOADING';
+
+interface RoleShare {
+  earnings: number;
+  tons: number;
+  entries: number;
 }
 
 interface WorkEntryItem {
   id: string;
   product_name: string;
+  partition_type: PartitionType;
   quantity_tons: string;
   rate_used: string;
   amount: string;
@@ -45,10 +55,16 @@ interface WorkerEarnings {
   totalTons: number;
   totalEarnings: number;
   workingDays: number;
+  byPartition?: Record<PartitionType, RoleShare>;
   entries: WorkEntryItem[];
 }
 
 /* ─── Helpers ────────────────────────────────────────────── */
+
+const roleLabel = (role: PartitionType) => (role === 'LOADING' ? 'Loading' : 'Production');
+
+const rolesOf = (worker?: WorkerInfo | null): PartitionType[] =>
+  worker?.partition_types?.length ? worker.partition_types : worker ? [worker.partition_type] : [];
 
 function groupByDate(entries: WorkEntryItem[]): Map<string, WorkEntryItem[]> {
   const map = new Map<string, WorkEntryItem[]>();
@@ -210,20 +226,23 @@ export default function WorkerDetail() {
                 >
                   {worker?.status}
                 </span>
-                <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                    worker?.partition_type === 'LOADING'
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'bg-sky-100 text-sky-800'
-                  }`}
-                >
-                  {worker?.partition_type === 'LOADING' ? (
-                    <Truck className="w-3 h-3" />
-                  ) : (
-                    <Factory className="w-3 h-3" />
-                  )}
-                  {worker?.partition_type === 'LOADING' ? 'Loading' : 'Production'}
-                </span>
+                {rolesOf(worker).map((role) => (
+                  <span
+                    key={role}
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                      role === 'LOADING'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-sky-100 text-sky-800'
+                    }`}
+                  >
+                    {role === 'LOADING' ? (
+                      <Truck className="w-3 h-3" />
+                    ) : (
+                      <Factory className="w-3 h-3" />
+                    )}
+                    {roleLabel(role)}
+                  </span>
+                ))}
               </div>
               <div className="flex items-center gap-4 mt-1">
                 <span className="text-slate-500 text-sm font-medium">
@@ -256,7 +275,7 @@ export default function WorkerDetail() {
             color: 'indigo',
           },
           {
-            label: 'Total Tons Loaded',
+            label: 'Total Tons',
             value: (earnings?.totalTons ?? 0).toFixed(2),
             icon: Truck,
             color: 'emerald',
@@ -289,6 +308,45 @@ export default function WorkerDetail() {
             <p className="text-2xl font-bold text-slate-900">{value}</p>
           </div>
         ))}
+      </div>
+
+      {/* ─── Earnings by role ────────────────────────────── */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+        {(['PRODUCTION', 'LOADING'] as const).map((role) => {
+          const share = earnings?.byPartition?.[role];
+          return (
+            <div
+              key={role}
+              className="glass p-5 rounded-2xl border border-slate-100 shadow-sm"
+            >
+              <div className="flex items-center gap-2 mb-1">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    role === 'LOADING' ? 'bg-amber-500' : 'bg-sky-500'
+                  }`}
+                />
+                <span className="text-sm font-semibold text-slate-500">
+                  {roleLabel(role)} wages
+                </span>
+              </div>
+              <p className="text-2xl font-bold text-slate-900">
+                ₹{(share?.earnings ?? 0).toLocaleString('en-IN')}
+              </p>
+              <p className="text-xs text-slate-400 mt-1">
+                {(share?.tons ?? 0).toFixed(2)} tons · {share?.entries ?? 0} entries
+              </p>
+            </div>
+          );
+        })}
+        <div className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-5">
+          <div className="text-sm font-semibold text-indigo-700 mb-1">
+            Total wages
+          </div>
+          <p className="text-2xl font-bold text-indigo-900">
+            ₹{(earnings?.totalEarnings ?? 0).toLocaleString('en-IN')}
+          </p>
+          <p className="text-xs text-indigo-500 mt-1">Both roles combined</p>
+        </div>
       </div>
 
       {/* ─── Date-Range Filter ───────────────────────────── */}
@@ -355,7 +413,7 @@ export default function WorkerDetail() {
       <div className="space-y-4">
         <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
           <Truck className="w-5 h-5 text-indigo-500" />
-          Loading Work Logs
+          Work Logs
         </h2>
 
         {groupedEntries.size === 0 ? (
@@ -444,6 +502,9 @@ export default function WorkerDetail() {
                           <th className="py-2.5 px-6 text-xs font-semibold text-slate-400 uppercase tracking-wider">
                             Product
                           </th>
+                          <th className="py-2.5 px-6 text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                            Role
+                          </th>
                           <th className="py-2.5 px-6 text-xs font-semibold text-slate-400 uppercase tracking-wider text-right">
                             Quantity (Tons)
                           </th>
@@ -469,6 +530,17 @@ export default function WorkerDetail() {
                                 </span>
                               </div>
                             </td>
+                            <td className="py-3.5 px-6">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                  entry.partition_type === 'LOADING'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-sky-100 text-sky-800'
+                                }`}
+                              >
+                                {roleLabel(entry.partition_type === 'LOADING' ? 'LOADING' : 'PRODUCTION')}
+                              </span>
+                            </td>
                             <td className="py-3.5 px-6 text-right font-bold text-slate-800">
                               {parseFloat(entry.quantity_tons).toFixed(2)}
                             </td>
@@ -485,6 +557,7 @@ export default function WorkerDetail() {
                           <td className="py-3 px-6 font-semibold text-slate-600 text-sm">
                             Day Total
                           </td>
+                          <td className="py-3 px-6" />
                           <td className="py-3 px-6 text-right font-bold text-slate-800 text-sm">
                             {dayTotalTons.toFixed(2)}
                           </td>

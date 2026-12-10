@@ -16,9 +16,19 @@ interface Worker {
   phone: string;
   status: 'ACTIVE' | 'INACTIVE';
   partition_type: PartitionType;
+  partition_types?: PartitionType[];
+  earnings?: { production: number; loading: number; total: number };
   today_attendance?: string;
   balance?: number;
 }
+
+const ALL_PARTITIONS: PartitionType[] = ['PRODUCTION', 'LOADING'];
+
+const rolesOf = (worker: Worker): PartitionType[] =>
+  worker.partition_types?.length ? worker.partition_types : [worker.partition_type];
+
+const formatMoney = (value: number) =>
+  value.toLocaleString('en-IN', { maximumFractionDigits: 0 });
 
 const PARTITION_TABS = [
   { key: 'ALL', label: 'All Workers', icon: Users },
@@ -36,10 +46,10 @@ export default function Workers() {
   const [partitionFilter, setPartitionFilter] = useState<PartitionFilter>('ALL');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [newWorker, setNewWorker] = useState<{ name: string; phone: string; partitionType: PartitionType }>({
+  const [newWorker, setNewWorker] = useState<{ name: string; phone: string; partitionTypes: PartitionType[] }>({
     name: '',
     phone: '',
-    partitionType: 'PRODUCTION'
+    partitionTypes: ['PRODUCTION']
   });
   const [editWorker, setEditWorker] = useState<Worker | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Worker | null>(null);
@@ -57,20 +67,20 @@ export default function Workers() {
   });
 
   const createMutation = useMutation({
-    mutationFn: async (workerData: { name: string; phone: string; partitionType: PartitionType }) => {
+    mutationFn: async (workerData: { name: string; phone: string; partitionTypes: PartitionType[] }) => {
       await api.post('/workers', workerData);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workers'] });
       setIsAddModalOpen(false);
-      setNewWorker({ name: '', phone: '', partitionType: 'PRODUCTION' });
+      setNewWorker({ name: '', phone: '', partitionTypes: ['PRODUCTION'] });
     }
   });
 
   const updateMutation = useMutation({
     mutationFn: async (workerData: Worker) => {
-      const { id, partition_type, today_attendance: _today_attendance, balance: _balance, ...data } = workerData;
-      await api.put(`/workers/${id}`, { ...data, partitionType: partition_type });
+      const { id, today_attendance: _today_attendance, balance: _balance, earnings: _earnings, ...data } = workerData;
+      await api.put(`/workers/${id}`, { ...data, partitionTypes: rolesOf(workerData) });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workers'] });
@@ -78,6 +88,26 @@ export default function Workers() {
       setEditWorker(null);
     }
   });
+
+  const toggleNewRole = (role: PartitionType) => {
+    setNewWorker((prev) => ({
+      ...prev,
+      partitionTypes: prev.partitionTypes.includes(role)
+        ? prev.partitionTypes.filter((r) => r !== role)
+        : ALL_PARTITIONS.filter((r) => [...prev.partitionTypes, role].includes(r)),
+    }));
+  };
+
+  const toggleEditRole = (role: PartitionType) => {
+    setEditWorker((prev) => {
+      if (!prev) return prev;
+      const current = rolesOf(prev);
+      const next = current.includes(role)
+        ? current.filter((r) => r !== role)
+        : ALL_PARTITIONS.filter((r) => [...current, role].includes(r));
+      return { ...prev, partition_types: next };
+    });
+  };
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -98,12 +128,12 @@ export default function Workers() {
   const allWorkers = data || [];
   const partitionCounts: Record<PartitionFilter, number> = {
     ALL: allWorkers.length,
-    PRODUCTION: allWorkers.filter(w => w.partition_type === 'PRODUCTION').length,
-    LOADING: allWorkers.filter(w => w.partition_type === 'LOADING').length,
+    PRODUCTION: allWorkers.filter(w => rolesOf(w).includes('PRODUCTION')).length,
+    LOADING: allWorkers.filter(w => rolesOf(w).includes('LOADING')).length,
   };
 
   const filteredWorkers = allWorkers.filter(w => {
-    const matchesPartition = partitionFilter === 'ALL' || w.partition_type === partitionFilter;
+    const matchesPartition = partitionFilter === 'ALL' || rolesOf(w).includes(partitionFilter);
     const term = searchTerm.toLowerCase();
     const matchesSearch =
       w.name.toLowerCase().includes(term) ||
@@ -186,6 +216,7 @@ export default function Workers() {
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm">Phone</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm">Status</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm">Today's Attendance</th>
+                  <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Wages (₹)</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Balance (₹)</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Actions</th>
                 </tr>
@@ -196,17 +227,24 @@ export default function Workers() {
                     <td className="py-4 px-4 font-medium text-slate-900">{worker.worker_id}</td>
                     <td className="py-4 px-4 text-slate-700">{worker.name}</td>
                     <td className="py-4 px-4">
-                      <span className={cn(
-                        "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium",
-                        worker.partition_type === 'LOADING'
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-sky-100 text-sky-800"
-                      )}>
-                        {worker.partition_type === 'LOADING'
-                          ? <Truck className="w-3 h-3" />
-                          : <Factory className="w-3 h-3" />}
-                        {partitionLabel(worker.partition_type)}
-                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {rolesOf(worker).map((role) => (
+                          <span
+                            key={role}
+                            className={cn(
+                              "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium",
+                              role === 'LOADING'
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-sky-100 text-sky-800"
+                            )}
+                          >
+                            {role === 'LOADING'
+                              ? <Truck className="w-3 h-3" />
+                              : <Factory className="w-3 h-3" />}
+                            {partitionLabel(role)}
+                          </span>
+                        ))}
+                      </div>
                     </td>
                     <td className="py-4 px-4 text-slate-500">{worker.phone || 'N/A'}</td>
                     <td className="py-4 px-4">
@@ -225,6 +263,22 @@ export default function Workers() {
                         </span>
                       ) : (
                         <span className="text-slate-400 text-sm">Not Marked</span>
+                      )}
+                    </td>
+                    <td className="py-4 px-4 text-right">
+                      {worker.earnings ? (
+                        <div className="leading-tight">
+                          <p className="font-bold text-slate-800">
+                            ₹{formatMoney(worker.earnings.total)}
+                          </p>
+                          <p className="text-[10px] text-slate-400 mt-0.5 whitespace-nowrap">
+                            <span className="text-sky-600 font-semibold">P ₹{formatMoney(worker.earnings.production)}</span>
+                            <span className="mx-1">·</span>
+                            <span className="text-amber-600 font-semibold">L ₹{formatMoney(worker.earnings.loading)}</span>
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="text-slate-300">—</span>
                       )}
                     </td>
                     <td className="py-4 px-4 text-right">
@@ -266,7 +320,7 @@ export default function Workers() {
                 ))}
                 {filteredWorkers.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-500">
+                    <td colSpan={9} className="py-12 text-center text-slate-500">
                       {partitionFilter === 'ALL'
                         ? 'No workers found.'
                         : `No workers found in the ${partitionLabel(partitionFilter)} partition.`}
@@ -306,22 +360,39 @@ export default function Workers() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Partition</label>
-                <select
-                  value={newWorker.partitionType}
-                  onChange={e => setNewWorker({...newWorker, partitionType: e.target.value as PartitionType})}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
-                >
-                  <option value="PRODUCTION">Production</option>
-                  <option value="LOADING">Loading</option>
-                </select>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Roles</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {ALL_PARTITIONS.map((role) => {
+                    const active = newWorker.partitionTypes.includes(role);
+                    return (
+                      <button
+                        key={role}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleNewRole(role)}
+                        className={cn(
+                          "flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-semibold transition-colors cursor-pointer",
+                          active
+                            ? "bg-indigo-50 border-indigo-300 text-indigo-700"
+                            : "bg-white border-slate-200 text-slate-500 hover:border-indigo-200"
+                        )}
+                      >
+                        {role === 'LOADING' ? <Truck className="w-4 h-4" /> : <Factory className="w-4 h-4" />}
+                        {partitionLabel(role)}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-slate-400 mt-1.5">
+                  Select both if this worker does production and loading.
+                </p>
               </div>
               <div className="flex justify-end gap-3 pt-4">
                 <Button variant="outline" onClick={() => setIsAddModalOpen(false)}>Cancel</Button>
                 <Button 
                   className="bg-indigo-600 hover:bg-indigo-700 text-white"
                   onClick={() => createMutation.mutate(newWorker)}
-                  disabled={!newWorker.name || createMutation.isPending}
+                  disabled={!newWorker.name || newWorker.partitionTypes.length === 0 || createMutation.isPending}
                 >
                   {createMutation.isPending ? 'Saving...' : 'Save Worker'}
                 </Button>
@@ -355,15 +426,32 @@ export default function Workers() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Partition</label>
-                <select
-                  value={editWorker.partition_type}
-                  onChange={e => setEditWorker({...editWorker, partition_type: e.target.value as PartitionType})}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
-                >
-                  <option value="PRODUCTION">Production</option>
-                  <option value="LOADING">Loading</option>
-                </select>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Roles</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {ALL_PARTITIONS.map((role) => {
+                    const active = rolesOf(editWorker).includes(role);
+                    return (
+                      <button
+                        key={role}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleEditRole(role)}
+                        className={cn(
+                          "flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-semibold transition-colors cursor-pointer",
+                          active
+                            ? "bg-indigo-50 border-indigo-300 text-indigo-700"
+                            : "bg-white border-slate-200 text-slate-500 hover:border-indigo-200"
+                        )}
+                      >
+                        {role === 'LOADING' ? <Truck className="w-4 h-4" /> : <Factory className="w-4 h-4" />}
+                        {partitionLabel(role)}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-slate-400 mt-1.5">
+                  Select both if this worker does production and loading.
+                </p>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Status</label>
@@ -381,7 +469,7 @@ export default function Workers() {
                 <Button 
                   className="bg-indigo-600 hover:bg-indigo-700 text-white"
                   onClick={() => updateMutation.mutate(editWorker)}
-                  disabled={!editWorker.name || updateMutation.isPending}
+                  disabled={!editWorker.name || rolesOf(editWorker).length === 0 || updateMutation.isPending}
                 >
                   {updateMutation.isPending ? 'Saving...' : 'Update Worker'}
                 </Button>

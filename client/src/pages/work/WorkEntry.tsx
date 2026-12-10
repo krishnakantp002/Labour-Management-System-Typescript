@@ -14,6 +14,7 @@ interface Worker {
   worker_id: string;
   status: string;
   partition_type: PartitionType;
+  partition_types?: PartitionType[];
 }
 
 const PARTITION_TABS = [
@@ -24,6 +25,9 @@ const PARTITION_TABS = [
 
 const partitionLabel = (partition: PartitionType) =>
   partition === 'LOADING' ? 'Loading' : 'Production';
+
+const rolesOf = (worker: Worker): PartitionType[] =>
+  worker.partition_types?.length ? worker.partition_types : [worker.partition_type];
 
 interface Product {
   id: string;
@@ -37,6 +41,7 @@ interface WorkEntry {
   worker_name: string;
   worker_human_id: string;
   product_name: string;
+  partition_type: PartitionType;
   quantity_tons: number;
   rate_applied: number;
   total_amount: number;
@@ -56,6 +61,7 @@ export default function WorkEntry() {
   const [date, setDate] = useState(getLocalDateString());
   const [searchTerm, setSearchTerm] = useState('');
   const [partitionFilter, setPartitionFilter] = useState<PartitionFilter>('ALL');
+  const [workType, setWorkType] = useState<PartitionType>('PRODUCTION');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   
@@ -74,7 +80,10 @@ export default function WorkEntry() {
         name: a.worker_name,
         worker_id: a.worker_code,
         status: 'ACTIVE',
-        partition_type: (a.partition_type === 'LOADING' ? 'LOADING' : 'PRODUCTION') as PartitionType
+        partition_type: (a.partition_type === 'LOADING' ? 'LOADING' : 'PRODUCTION') as PartitionType,
+        partition_types: (Array.isArray(a.partition_types) && a.partition_types.length > 0
+          ? a.partition_types
+          : [a.partition_type === 'LOADING' ? 'LOADING' : 'PRODUCTION']) as PartitionType[]
       })) as Worker[];
     }
   });
@@ -107,6 +116,7 @@ export default function WorkEntry() {
       await api.post('/work', {
         workerIds: form.workerIds,
         productId: form.productId,
+        partitionType: workType,
         quantityTons: Number(form.quantityTons),
         workDate: date
       });
@@ -167,7 +177,7 @@ export default function WorkEntry() {
   };
 
   const filteredWorkers = workers.filter(w => {
-    const matchesPartition = partitionFilter === 'ALL' || w.partition_type === partitionFilter;
+    const matchesPartition = partitionFilter === 'ALL' || rolesOf(w).includes(partitionFilter);
     const term = searchTerm.toLowerCase();
     const matchesSearch =
       w.name.toLowerCase().includes(term) ||
@@ -176,8 +186,8 @@ export default function WorkEntry() {
   });
   const partitionCounts: Record<PartitionFilter, number> = {
     ALL: workers.length,
-    PRODUCTION: workers.filter(w => w.partition_type === 'PRODUCTION').length,
-    LOADING: workers.filter(w => w.partition_type === 'LOADING').length,
+    PRODUCTION: workers.filter(w => rolesOf(w).includes('PRODUCTION')).length,
+    LOADING: workers.filter(w => rolesOf(w).includes('LOADING')).length,
   };
   const allFilteredSelected =
     filteredWorkers.length > 0 && filteredWorkers.every(w => form.workerIds.includes(w.id));
@@ -263,7 +273,10 @@ export default function WorkEntry() {
                     <button
                       key={key}
                       type="button"
-                      onClick={() => setPartitionFilter(key)}
+                      onClick={() => {
+                        setPartitionFilter(key);
+                        if (key !== 'ALL') setWorkType(key);
+                      }}
                       className={cn(
                         "flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer",
                         isActive
@@ -284,6 +297,33 @@ export default function WorkEntry() {
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Work role for this entry */}
+              <div className="flex items-center justify-between gap-2 mb-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="text-[11px] font-semibold text-slate-500">
+                  This entry counts as
+                </span>
+                <div className="flex gap-1">
+                  {(['PRODUCTION', 'LOADING'] as const).map((role) => (
+                    <button
+                      key={role}
+                      type="button"
+                      aria-pressed={workType === role}
+                      onClick={() => setWorkType(role)}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer",
+                        workType === role
+                          ? role === 'LOADING'
+                            ? "bg-amber-500 text-white border-amber-500"
+                            : "bg-sky-600 text-white border-sky-600"
+                          : "bg-white text-slate-500 border-slate-200 hover:border-slate-300"
+                      )}
+                    >
+                      {partitionLabel(role)}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Search to filter */}
@@ -540,6 +580,7 @@ export default function WorkEntry() {
                   <thead>
                     <tr className="border-b border-slate-100">
                       <th className="pb-3 pt-2 px-4 font-semibold text-slate-600 text-sm">Worker</th>
+                      <th className="pb-3 pt-2 px-4 font-semibold text-slate-600 text-sm">Role</th>
                       <th className="pb-3 pt-2 px-4 font-semibold text-slate-600 text-sm">Product</th>
                       <th className="pb-3 pt-2 px-4 font-semibold text-slate-600 text-sm text-right">Qty (Tons)</th>
                       <th className="pb-3 pt-2 px-4 font-semibold text-slate-600 text-sm text-right">Rate</th>
@@ -553,6 +594,16 @@ export default function WorkEntry() {
                           <p className="font-semibold text-slate-800">{entry.worker_name}</p>
                           <p className="text-xs text-slate-400 font-medium">{entry.worker_human_id}</p>
                         </td>
+                        <td className="py-4 px-4">
+                          <span className={cn(
+                            "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold",
+                            entry.partition_type === 'LOADING'
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-sky-100 text-sky-800"
+                          )}>
+                            {partitionLabel(entry.partition_type === 'LOADING' ? 'LOADING' : 'PRODUCTION')}
+                          </span>
+                        </td>
                         <td className="py-4 px-4 text-slate-600 font-medium">{entry.product_name}</td>
                         <td className="py-4 px-4 text-right font-bold text-slate-800">{Number(entry.quantity_tons).toFixed(2)}</td>
                         <td className="py-4 px-4 text-right text-slate-500">₹{Number(entry.rate_applied).toFixed(2)}</td>
@@ -561,7 +612,7 @@ export default function WorkEntry() {
                     ))}
                     {entries.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="py-16 text-center text-slate-400">
+                        <td colSpan={6} className="py-16 text-center text-slate-400">
                           <Truck className="w-12 h-12 mx-auto mb-3 opacity-20" />
                           <p>No work logged for this date yet.</p>
                         </td>

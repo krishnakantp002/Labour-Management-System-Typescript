@@ -10,6 +10,7 @@ interface WorkEntryRow {
   id: string;
   worker_id: string;
   product_id: string;
+  partition_type: 'PRODUCTION' | 'LOADING';
   quantity_tons: string;
   rate_used: string;
   amount: string;
@@ -55,6 +56,23 @@ async function getCurrentRate(productId: string): Promise<number> {
 const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 
 /**
+ * Role used when the client doesn't send one: the worker's default
+ * (first) role from the workers table.
+ */
+async function getWorkerDefaultPartition(workerId: string): Promise<'PRODUCTION' | 'LOADING'> {
+  const result = await query<{ partition_type: 'PRODUCTION' | 'LOADING' }>(
+    'SELECT partition_type FROM workers WHERE id = ?',
+    [workerId]
+  );
+
+  if (result.rows.length === 0) {
+    throw Object.assign(new Error('Worker not found'), { statusCode: 404 });
+  }
+
+  return result.rows[0].partition_type;
+}
+
+/**
  * Splits a total quantity into `count` equal parts (2 decimal places) whose
  * sum is exactly the original total. Leftover hundredths go to the first
  * workers, e.g. 10.00 tons among 3 → [3.34, 3.33, 3.33].
@@ -86,6 +104,7 @@ export async function createWorkEntry(input: CreateWorkEntryInput, recordedById:
     throw Object.assign(new Error('Select at least one worker'), { statusCode: 400 });
   }
 
+  const partitionType = input.partitionType ?? (await getWorkerDefaultPartition(workerIds[0]));
   const rateUsed = await getCurrentRate(productId);
   const totalAmount = round2(quantityTons * rateUsed);
 
@@ -94,9 +113,9 @@ export async function createWorkEntry(input: CreateWorkEntryInput, recordedById:
     const id = uuidv4();
 
     await query(
-      `INSERT INTO work_entries (id, worker_id, product_id, quantity_tons, rate_used, amount, work_date, recorded_by_id) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, workerIds[0], productId, quantityTons, rateUsed, totalAmount, workDate, recordedById]
+      `INSERT INTO work_entries (id, worker_id, product_id, partition_type, quantity_tons, rate_used, amount, work_date, recorded_by_id) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, workerIds[0], productId, partitionType, quantityTons, rateUsed, totalAmount, workDate, recordedById]
     );
 
     const result = await query<WorkEntryRow>('SELECT * FROM work_entries WHERE id = ?', [id]);
@@ -129,9 +148,9 @@ export async function createWorkEntry(input: CreateWorkEntryInput, recordedById:
       const id = uuidv4();
 
       await client.query(
-        `INSERT INTO work_entries (id, worker_id, product_id, quantity_tons, rate_used, amount, work_date, recorded_by_id) 
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, workerIds[i], productId, quantities[i], rateUsed, amounts[i], workDate, recordedById]
+        `INSERT INTO work_entries (id, worker_id, product_id, partition_type, quantity_tons, rate_used, amount, work_date, recorded_by_id) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, workerIds[i], productId, partitionType, quantities[i], rateUsed, amounts[i], workDate, recordedById]
       );
 
       const [rows] = await client.query('SELECT * FROM work_entries WHERE id = ?', [id]);
@@ -160,18 +179,27 @@ export async function bulkCreateWorkEntries(input: BulkWorkEntryInput, recordedB
     rateMap.set(productId, await getCurrentRate(productId));
   }
 
+  // Resolve each worker's default role once, before opening the transaction.
+  const defaultPartitions = new Map<string, 'PRODUCTION' | 'LOADING'>();
+  for (const entry of entries) {
+    if (!entry.partitionType && !defaultPartitions.has(entry.workerId)) {
+      defaultPartitions.set(entry.workerId, await getWorkerDefaultPartition(entry.workerId));
+    }
+  }
+
   const results = await transaction(async (client: any) => {
     const created = [];
 
     for (const entry of entries) {
       const rateUsed = rateMap.get(entry.productId)!;
+      const partitionType = entry.partitionType ?? defaultPartitions.get(entry.workerId)!;
       const amount = parseFloat((entry.quantityTons * rateUsed).toFixed(2));
       const id = uuidv4();
 
       await client.query(
-        `INSERT INTO work_entries (id, worker_id, product_id, quantity_tons, rate_used, amount, work_date, recorded_by_id) 
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, entry.workerId, entry.productId, entry.quantityTons, rateUsed, amount, workDate, recordedById]
+        `INSERT INTO work_entries (id, worker_id, product_id, partition_type, quantity_tons, rate_used, amount, work_date, recorded_by_id) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, entry.workerId, entry.productId, partitionType, entry.quantityTons, rateUsed, amount, workDate, recordedById]
       );
       
       const [rows] = await client.query('SELECT * FROM work_entries WHERE id = ?', [id]);
@@ -307,7 +335,7 @@ export async function getDailySummary(date?: string) {
 
   const breakdown = await query<WorkEntryRow>(
     `SELECT w.name AS worker_name, w.worker_id AS worker_code, w.worker_id AS worker_human_id,
-            p.name AS product_name,
+            p.name AS product_name, we.partition_type,
             we.quantity_tons, we.rate_used AS rate_applied, we.amount AS total_amount
      FROM work_entries we
      JOIN workers w ON we.worker_id = w.id
@@ -366,6 +394,38 @@ export async function getWorkerEarnings(workerId: string, startDate?: string, en
     params
   );
 
+  // Earnings split by the role the work was performed under.
+  const partitionResult = await query<{
+    partition_type: 'PRODUCTION' | 'LOADING';
+    total_amount: string;
+    total_tons: string;
+    total_entries: string;
+  }>(
+    `SELECT we.partition_type,
+            COALESCE(SUM(we.amount), 0) AS total_amount,
+            COALESCE(SUM(we.quantity_tons), 0) AS total_tons,
+            COUNT(*) AS total_entries
+     FROM work_entries we
+     ${whereClause}
+     GROUP BY we.partition_type`,
+    params
+  );
+
+  const emptyShare = () => ({ earnings: 0, tons: 0, entries: 0 });
+  const byPartition = {
+    PRODUCTION: emptyShare(),
+    LOADING: emptyShare(),
+  };
+
+  for (const row of partitionResult.rows) {
+    if (row.partition_type !== 'PRODUCTION' && row.partition_type !== 'LOADING') continue;
+    byPartition[row.partition_type] = {
+      earnings: parseFloat(row.total_amount),
+      tons: parseFloat(row.total_tons),
+      entries: parseInt(row.total_entries, 10),
+    };
+  }
+
   const s = summaryResult.rows[0];
   return {
     workerId,
@@ -373,6 +433,7 @@ export async function getWorkerEarnings(workerId: string, startDate?: string, en
     totalTons: parseFloat(s.total_tons),
     totalEarnings: parseFloat(s.total_amount),
     workingDays: parseInt(s.unique_workers, 10),
+    byPartition,
     entries: entries.rows,
   };
 }

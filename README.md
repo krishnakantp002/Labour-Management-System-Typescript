@@ -54,15 +54,15 @@ TrackLabours replaces the notebook with a small, opinionated system:
 
 ### Operations
 
-- **Worker directory** — create, edit, deactivate, and delete workers; partition tagging (e.g. loading crew, transport crew) with alphabetical listing and partition filtering.
+- **Worker directory** — create, edit, deactivate, and delete workers; each worker can hold **one or both roles** (Production, Loading), with alphabetical listing and role filtering that matches every worker who holds that role.
 - **Products & rate history** — define products (and the units they are paid per ton), set a new rate with an effective date, and view the full change history instead of overwriting the old value.
 - **Attendance** — mark a single worker or an entire crew in one submit, with per-day summaries and per-worker history.
-- **Work entries** — record tonnage against a product and rate; bulk mode splits an equal tonnage across several selected workers while keeping one auditable entry per worker.
+- **Work entries** — record tonnage against a product and rate; every entry is tagged with the role it was performed under, so a Production worker who does Loading work is paid in the Loading ledger. Bulk mode splits an equal tonnage across several selected workers while keeping one auditable entry per worker.
 - **Extra payments** — one-off payments to workers or outside persons who are not in the directory (e.g. a casual driver), fully editable and removable.
 
 ### Money
 
-- **Worker ledger** — earnings, advances, and settled amounts in one place with a live balance; payouts record method (`CASH`, `UPI`, `BANK`), reference, and remarks.
+- **Worker ledger** — earnings split by role (Production vs Loading) plus the combined total; advances and settled amounts in one place with a live balance; payouts record method (`CASH`, `UPI`, `BANK`), reference, and remarks.
 - **Pending settlements** — see who is owed what, filtered by period and partition.
 - **Part payments** — settle a portion of a balance and keep the remainder outstanding.
 - **Payment history** — every payout is attached to the worker, the date, and the person who recorded it.
@@ -119,7 +119,7 @@ The API is stateless: the client sends `Authorization: Bearer <token>` on every 
 │   └── vite.config.ts
 ├── server/                  # Express API
 │   ├── database/
-│   │   ├── migrations/      # 001…004 schema changes
+│   │   ├── migrations/      # 001…005 schema changes
 │   │   ├── migrate.ts       # Migration runner
 │   │   └── seed.ts          # Demo admin, workers, products, rates
 │   └── src/
@@ -152,7 +152,7 @@ cd Labour-Management-System-Typescript
 cd server
 cp .env.example .env          # then edit DATABASE_URL, JWT secrets
 npm install
-npm run db:migrate            # applies migrations 001–004
+npm run db:migrate            # applies migrations 001–005
 npm run db:seed               # demo admin + sample data (optional)
 npm run dev                   # http://localhost:5000
 ```
@@ -269,6 +269,8 @@ Base URL: `https://<api-host>/api` · Auth: `Authorization: Bearer <token>`
 | `PATCH` | `/workers/:id/status` | Admin | Activate / deactivate |
 | `DELETE` | `/workers/:id` | Admin | Delete worker |
 
+`POST /workers` and `PUT /workers/:id` accept `partitionTypes`, e.g. `["PRODUCTION", "LOADING"]`. A worker holding both roles appears under both tabs in Work Entry and their wages are split by role.
+
 ### Products & rates
 
 | Method | Endpoint | Access | Purpose |
@@ -303,6 +305,8 @@ Base URL: `https://<api-host>/api` · Auth: `Authorization: Bearer <token>`
 | `GET` | `/work/:id` | Admin, Manager | Single entry |
 | `GET` | `/work/worker/:workerId` | Admin, Manager, Employee (own) | Worker earnings |
 | `DELETE` | `/work/:id` | Admin | Delete entry |
+
+`POST /work` and `POST /work/bulk` accept an optional `partitionType` (`PRODUCTION` | `LOADING`). The value is stored on each created entry and defaults to the worker's primary role when omitted. Worker earnings are returned split by role under `byPartition`.
 
 ### Payments & extras
 
