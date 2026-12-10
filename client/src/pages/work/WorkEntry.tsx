@@ -2,15 +2,28 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/axios';
 import { Button } from '@/components/ui/button';
-import { Calendar, Plus, Truck, Package, Search, Check, AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { Calendar, Plus, Truck, Package, Search, Check, AlertCircle, CheckCircle2, X, Factory, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
+
+type PartitionType = 'PRODUCTION' | 'LOADING';
+type PartitionFilter = 'ALL' | PartitionType;
 
 interface Worker {
   id: string;
   name: string;
   worker_id: string;
   status: string;
+  partition_type: PartitionType;
 }
+
+const PARTITION_TABS = [
+  { key: 'ALL', label: 'All', icon: Users },
+  { key: 'PRODUCTION', label: 'Production', icon: Factory },
+  { key: 'LOADING', label: 'Loading', icon: Truck },
+] as const;
+
+const partitionLabel = (partition: PartitionType) =>
+  partition === 'LOADING' ? 'Loading' : 'Production';
 
 interface Product {
   id: string;
@@ -42,6 +55,7 @@ export default function WorkEntry() {
   const queryClient = useQueryClient();
   const [date, setDate] = useState(getLocalDateString());
   const [searchTerm, setSearchTerm] = useState('');
+  const [partitionFilter, setPartitionFilter] = useState<PartitionFilter>('ALL');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   
@@ -59,7 +73,8 @@ export default function WorkEntry() {
         id: a.worker_id,
         name: a.worker_name,
         worker_id: a.worker_code,
-        status: 'ACTIVE'
+        status: 'ACTIVE',
+        partition_type: (a.partition_type === 'LOADING' ? 'LOADING' : 'PRODUCTION') as PartitionType
       })) as Worker[];
     }
   });
@@ -151,10 +166,19 @@ export default function WorkEntry() {
     setValidationError(null);
   };
 
-  const filteredWorkers = workers.filter(w => 
-    w.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    w.worker_id.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredWorkers = workers.filter(w => {
+    const matchesPartition = partitionFilter === 'ALL' || w.partition_type === partitionFilter;
+    const term = searchTerm.toLowerCase();
+    const matchesSearch =
+      w.name.toLowerCase().includes(term) ||
+      w.worker_id.toLowerCase().includes(term);
+    return matchesPartition && matchesSearch;
+  });
+  const partitionCounts: Record<PartitionFilter, number> = {
+    ALL: workers.length,
+    PRODUCTION: workers.filter(w => w.partition_type === 'PRODUCTION').length,
+    LOADING: workers.filter(w => w.partition_type === 'LOADING').length,
+  };
   const allFilteredSelected =
     filteredWorkers.length > 0 && filteredWorkers.every(w => form.workerIds.includes(w.id));
 
@@ -231,6 +255,37 @@ export default function WorkEntry() {
                 </span>
               </div>
 
+              {/* Partition toggle */}
+              <div className="flex gap-1.5 mb-2">
+                {PARTITION_TABS.map(({ key, label, icon: Icon }) => {
+                  const isActive = partitionFilter === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setPartitionFilter(key)}
+                      className={cn(
+                        "flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer",
+                        isActive
+                          ? "bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-200"
+                          : "bg-white text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-700"
+                      )}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      {label}
+                      <span
+                        className={cn(
+                          "px-1 py-0.5 rounded font-bold text-[10px]",
+                          isActive ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
+                        )}
+                      >
+                        {partitionCounts[key]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
               {/* Search to filter */}
               <div className="relative mb-2">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
@@ -243,20 +298,29 @@ export default function WorkEntry() {
                 />
               </div>
 
-              {/* Select all helper */}
-              {workers.length > 0 && filteredWorkers.length > 0 && (
-                <div className="flex items-center justify-between mb-1.5 px-0.5">
-                  <span className="text-[11px] text-slate-400">
-                    Tap workers to select one or more
+              {/* Select all / deselect all for the visible section */}
+              {workers.length > 0 && (
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[11px] text-slate-400 truncate">
+                    {partitionFilter === 'ALL'
+                      ? 'Tap workers to select'
+                      : `${partitionLabel(partitionFilter)} — tap to select`}
                   </span>
                   <button
                     type="button"
                     onClick={toggleSelectAllFiltered}
-                    className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                    disabled={filteredWorkers.length === 0}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
+                      allFilteredSelected
+                        ? "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200"
+                        : "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                    )}
                   >
+                    <Check className="w-3.5 h-3.5" />
                     {allFilteredSelected
-                      ? 'Clear filtered'
-                      : `Select all${searchTerm ? ' filtered' : ''} (${filteredWorkers.length})`}
+                      ? `Deselect all (${filteredWorkers.length})`
+                      : `Select all (${filteredWorkers.length})`}
                   </button>
                 </div>
               )}
@@ -271,7 +335,11 @@ export default function WorkEntry() {
                 <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 shadow-inner">
                   {filteredWorkers.length === 0 ? (
                     <div className="p-4 text-center text-xs text-slate-400">
-                      No workers matching "{searchTerm}"
+                      {searchTerm
+                        ? `No workers matching "${searchTerm}"`
+                        : partitionFilter === 'ALL'
+                          ? 'No present workers available.'
+                          : `No present workers in the ${partitionLabel(partitionFilter)} partition.`}
                     </div>
                   ) : (
                     filteredWorkers.map((w) => {
@@ -306,6 +374,13 @@ export default function WorkEntry() {
                             )}>
                               {w.worker_id}
                             </span>
+                            <span
+                              className={cn(
+                                "w-1.5 h-1.5 rounded-full shrink-0",
+                                w.partition_type === 'LOADING' ? "bg-amber-500" : "bg-sky-500"
+                              )}
+                              title={partitionLabel(w.partition_type)}
+                            />
                             <span className="truncate">{w.name}</span>
                           </div>
                           {isSelected && (

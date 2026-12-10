@@ -16,6 +16,7 @@ interface AttendanceRow {
   check_out: Date | null;
   marked_by_id: string;
   created_at: Date;
+  partition_type?: 'PRODUCTION' | 'LOADING';
 }
 
 interface CountRow {
@@ -122,7 +123,8 @@ export async function getAttendance(filters: AttendanceQuery) {
   const total = parseInt(countResult.rows[0].count, 10);
 
   const dataResult = await query<AttendanceRow>(
-    `SELECT a.*, w.name AS worker_name, w.worker_id AS worker_code, u.name AS marked_by_name
+    `SELECT a.*, w.name AS worker_name, w.worker_id AS worker_code, w.partition_type,
+            u.name AS marked_by_name
      FROM attendance a
      JOIN workers w ON a.worker_id = w.id
      LEFT JOIN users u ON a.marked_by_id = u.id
@@ -158,7 +160,7 @@ export async function getTodaySummary() {
   const summary = result.rows[0];
 
   const presentWorkers = await query<AttendanceRow>(
-    `SELECT a.*, w.name AS worker_name, w.worker_id AS worker_code
+    `SELECT a.*, w.name AS worker_name, w.worker_id AS worker_code, w.partition_type
      FROM attendance a
      JOIN workers w ON a.worker_id = w.id
      WHERE a.date = ? AND a.status = 'PRESENT'

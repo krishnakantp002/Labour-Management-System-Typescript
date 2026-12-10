@@ -46,7 +46,9 @@ export default function Workers() {
   const { data, isLoading } = useQuery({
     queryKey: ['workers', 'directory'],
     queryFn: async () => {
-      const res = await api.get('/workers', { params: { limit: 1000 } });
+      const res = await api.get('/workers', {
+        params: { limit: 1000, sortBy: 'name', sortOrder: 'asc' }
+      });
       return res.data.data as Worker[];
     }
   });
