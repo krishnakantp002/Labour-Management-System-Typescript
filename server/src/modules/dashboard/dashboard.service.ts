@@ -45,8 +45,8 @@ export class DashboardService {
         FROM work_entries
       `);
       const totalPaidResult = await query<{ total: string }>(`
-        SELECT COALESCE(SUM(amount), 0) as total
-        FROM payments
+        SELECT COALESCE((SELECT SUM(amount) FROM payments), 0)
+             + COALESCE((SELECT SUM(amount) FROM extra_payments), 0) as total
       `);
       
       const totalEarned = parseFloat(totalEarnedResult.rows[0]?.total || '0');

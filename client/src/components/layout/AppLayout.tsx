@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Outlet, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { LogOut, LayoutDashboard, Users, Clock, DollarSign, FileText, Truck, Tag, ShieldCheck, History, Menu, X } from 'lucide-react';
+import { LogOut, LayoutDashboard, Users, Clock, DollarSign, FileText, Truck, Tag, ShieldCheck, History, Menu, X, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export default function AppLayout() {
@@ -35,6 +35,8 @@ export default function AppLayout() {
     { name: 'Attendance', icon: Clock, path: '/attendance' },
     { name: 'Work Entry', icon: Truck, path: '/work' },
     { name: 'Payments', icon: DollarSign, path: '/payments' },
+    // Extra payments are for admins/managers only
+    ...(user?.role !== 'EMPLOYEE' ? [{ name: 'Extra Payments', icon: Wallet, path: '/extras' }] : []),
     { name: 'Reports', icon: FileText, path: '/reports' },
     // User management is admin-only
     ...(user?.role === 'ADMIN' ? [{ name: 'Users', icon: ShieldCheck, path: '/users' }] : []),

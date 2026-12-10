@@ -8,6 +8,7 @@ import Products from './pages/products/Products';
 import Attendance from './pages/attendance/Attendance';
 import WorkEntry from './pages/work/WorkEntry';
 import Payments from './pages/payments/Payments';
+import Extras from './pages/extras/Extras';
 import Reports from './pages/reports/Reports';
 import Users from './pages/users/Users';
 import Logs from './pages/logs/Logs';
@@ -40,6 +41,7 @@ function App() {
             <Route path="attendance" element={<Attendance />} />
             <Route path="work" element={<WorkEntry />} />
             <Route path="payments" element={<Payments />} />
+            <Route path="extras" element={<Extras />} />
             <Route path="reports" element={<Reports />} />
             <Route path="users" element={<Users />} />
             <Route path="logs" element={<Logs />} />

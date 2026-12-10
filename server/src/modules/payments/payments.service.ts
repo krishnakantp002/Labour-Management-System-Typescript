@@ -179,10 +179,11 @@ export async function getWorkerPayments(workerId: string, startDate?: string, en
     [workerId]
   );
 
-  // Total paid (all time)
+  // Total paid (all time) — regular payments + extra payments
   const paid = await query<{ total: string }>(
-    'SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE worker_id = ?',
-    [workerId]
+    `SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE worker_id = ?), 0)
+          + COALESCE((SELECT SUM(amount) FROM extra_payments WHERE worker_id = ?), 0) AS total`,
+    [workerId, workerId]
   );
 
   const totalEarned = parseFloat(earned.rows[0].total);
@@ -206,8 +207,8 @@ export async function getPendingPayments() {
        w.name AS worker_name,
        w.worker_id AS worker_code,
        COALESCE(earned.total, 0) AS total_earned,
-       COALESCE(paid.total, 0) AS total_paid,
-       COALESCE(earned.total, 0) - COALESCE(paid.total, 0) AS balance
+       COALESCE(paid.total, 0) + COALESCE(extra.total, 0) AS total_paid,
+       COALESCE(earned.total, 0) - COALESCE(paid.total, 0) - COALESCE(extra.total, 0) AS balance
      FROM workers w
      LEFT JOIN (
        SELECT worker_id, SUM(amount) AS total
@@ -217,8 +218,12 @@ export async function getPendingPayments() {
        SELECT worker_id, SUM(amount) AS total
        FROM payments GROUP BY worker_id
      ) paid ON paid.worker_id = w.id
+     LEFT JOIN (
+       SELECT worker_id, SUM(amount) AS total
+       FROM extra_payments GROUP BY worker_id
+     ) extra ON extra.worker_id = w.id
      WHERE w.status = 'ACTIVE'
-       AND (COALESCE(earned.total, 0) - COALESCE(paid.total, 0)) > 0
+       AND (COALESCE(earned.total, 0) - COALESCE(paid.total, 0) - COALESCE(extra.total, 0)) > 0
      ORDER BY balance DESC`
   );
 

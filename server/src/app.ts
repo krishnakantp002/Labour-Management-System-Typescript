@@ -10,6 +10,7 @@ import attendanceRoutes from './modules/attendance/attendance.routes';
 import rateRoutes from './modules/rates/rates.routes';
 import workRoutes from './modules/work/work.routes';
 import paymentRoutes from './modules/payments/payments.routes';
+import extrasRoutes from './modules/extras/extras.routes';
 import dashboardRoutes from './modules/dashboard/dashboard.routes';
 import reportRoutes from './modules/reports/reports.routes';
 import logRoutes from './modules/logs/logs.routes';
@@ -55,6 +56,7 @@ app.use('/api/attendance', attendanceRoutes);
 app.use('/api/rates', rateRoutes);
 app.use('/api/work', workRoutes);
 app.use('/api/payments', paymentRoutes);     // Phase 9
+app.use('/api/extras', extrasRoutes);        // Extra payments / outside persons
 app.use('/api/dashboard', dashboardRoutes);  // Phase 10
 app.use('/api/reports', reportRoutes);       // Phase 11
 app.use('/api/logs', logRoutes);             // Audit trail (Admin only)

@@ -89,7 +89,7 @@ export async function getWorkers(filters: ListWorkersQuery) {
 
   const dataResult = await query<WorkerRow & { today_attendance?: string, balance: string }>(
     `SELECT w.*, u.name AS created_by_name, a.status AS today_attendance,
-            COALESCE(earned.total, 0) - COALESCE(paid.total, 0) AS balance
+            COALESCE(earned.total, 0) - COALESCE(paid.total, 0) - COALESCE(extra.total, 0) AS balance
      FROM workers w
      LEFT JOIN users u ON w.created_by_id = u.id
      LEFT JOIN attendance a ON w.id = a.worker_id AND a.date = ?
@@ -101,6 +101,10 @@ export async function getWorkers(filters: ListWorkersQuery) {
        SELECT worker_id, SUM(amount) AS total
        FROM payments GROUP BY worker_id
      ) paid ON paid.worker_id = w.id
+     LEFT JOIN (
+       SELECT worker_id, SUM(amount) AS total
+       FROM extra_payments GROUP BY worker_id
+     ) extra ON extra.worker_id = w.id
      ${whereClause}
      ORDER BY ${sortColumn} ${order}
      LIMIT ? OFFSET ?`,

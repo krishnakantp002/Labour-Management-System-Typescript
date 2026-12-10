@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/axios';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Plus, Search, Edit2, Factory, Truck, Users } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, Factory, Truck, Users, AlertTriangle } from 'lucide-react';
 
 type PartitionType = 'PRODUCTION' | 'LOADING';
 type PartitionFilter = 'ALL' | PartitionType;
@@ -42,6 +42,9 @@ export default function Workers() {
     partitionType: 'PRODUCTION'
   });
   const [editWorker, setEditWorker] = useState<Worker | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Worker | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['workers', 'directory'],
@@ -76,6 +79,22 @@ export default function Workers() {
     }
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/workers/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['workers'] });
+      setDeleteTarget(null);
+      setDeleteError(null);
+      setNotice('Worker deleted successfully.');
+      setTimeout(() => setNotice(null), 3500);
+    },
+    onError: (err: any) => {
+      setDeleteError(err?.response?.data?.message || 'Failed to delete worker.');
+    }
+  });
+
   const allWorkers = data || [];
   const partitionCounts: Record<PartitionFilter, number> = {
     ALL: allWorkers.length,
@@ -104,6 +123,12 @@ export default function Workers() {
           Add Worker
         </Button>
       </div>
+
+      {notice && (
+        <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium animate-in">
+          {notice}
+        </div>
+      )}
 
       <div className="glass p-6 rounded-2xl border border-slate-100 shadow-sm">
         <div className="relative mb-5">
@@ -208,15 +233,34 @@ export default function Workers() {
                       </span>
                     </td>
                     <td className="py-4 px-4 text-right">
-                      <button 
-                        onClick={() => {
-                          setEditWorker(worker);
-                          setIsEditModalOpen(true);
-                        }}
-                        className="p-2 text-slate-400 hover:text-indigo-600 transition-colors"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          title="Edit worker"
+                          aria-label={`Edit ${worker.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditWorker(worker);
+                            setIsEditModalOpen(true);
+                          }}
+                          className="p-2 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete worker"
+                          aria-label={`Delete ${worker.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteError(null);
+                            setDeleteTarget(worker);
+                          }}
+                          className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -288,8 +332,7 @@ export default function Workers() {
       )}
 
       {/* Edit Worker Modal */}
-      {isEditModalOpen && editWorker && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      {isEditModalOpen && editWorker && (        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl animate-in">
             <h2 className="text-xl font-bold text-slate-900 mb-4">Edit Worker</h2>
             <div className="space-y-4">
@@ -343,6 +386,54 @@ export default function Workers() {
                   {updateMutation.isPending ? 'Saving...' : 'Update Worker'}
                 </Button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Worker Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl animate-in">
+            <div className="w-12 h-12 rounded-full bg-rose-100 flex items-center justify-center mb-4">
+              <AlertTriangle className="w-6 h-6 text-rose-600" />
+            </div>
+            <h2 className="text-xl font-bold text-slate-900 mb-1">Delete Worker</h2>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Are you sure you want to delete{' '}
+              <span className="font-semibold text-slate-900">{deleteTarget.name}</span>{' '}
+              <span className="font-mono text-xs text-slate-500">({deleteTarget.worker_id})</span>?
+              This action cannot be undone.
+            </p>
+            <p className="text-xs text-slate-400 mt-2">
+              Workers with existing work records cannot be deleted — set them to INACTIVE instead.
+            </p>
+
+            {deleteError && (
+              <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{deleteError}</span>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-3 pt-5">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteError(null);
+                }}
+                disabled={deleteMutation.isPending}
+              >
+                Cancel
+              </Button>
+              <Button
+                className="bg-rose-600 hover:bg-rose-700 text-white"
+                onClick={() => deleteMutation.mutate(deleteTarget.id)}
+                disabled={deleteMutation.isPending}
+              >
+                {deleteMutation.isPending ? 'Deleting...' : 'Delete Worker'}
+              </Button>
             </div>
           </div>
         </div>
