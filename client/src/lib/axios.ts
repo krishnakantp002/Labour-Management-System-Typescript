@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { clearAuthStorage } from './storage';
 
 // Set VITE_API_URL at build time (e.g. https://your-api.onrender.com/api).
 const baseURL = (
@@ -24,10 +25,18 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-      window.location.href = '/login';
+    if (error.response?.status === 401) {
+      // On a hard refresh several requests can fail at once. Only force a
+      // redirect when we are actually on a protected page, otherwise a wrong
+      // password on /login would reload the page and hide the error message.
+      const { pathname } = window.location;
+      const onLoginPage = pathname === '/login';
+
+      clearAuthStorage();
+
+      if (!onLoginPage) {
+        window.location.replace('/login');
+      }
     }
     return Promise.reject(error);
   }

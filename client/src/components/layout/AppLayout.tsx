@@ -3,6 +3,7 @@ import { Outlet, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { LogOut, LayoutDashboard, Users, Clock, DollarSign, FileText, Truck, Tag, ShieldCheck, History, Menu, X, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { getStoredToken, getStoredUser, clearAuthStorage } from '@/lib/storage';
 
 export default function AppLayout() {
   const navigate = useNavigate();
@@ -14,17 +15,18 @@ export default function AppLayout() {
     setSidebarOpen(false);
   }, [location.pathname]);
   
-  const token = localStorage.getItem('token');
-  const userStr = localStorage.getItem('user');
-  const user = userStr ? JSON.parse(userStr) : null;
+  const token = getStoredToken();
+  const user = getStoredUser();
 
-  if (!token) {
+  // No token, or an unreadable session (corrupt user) — send them to login
+  // instead of crashing the layout (which used to blank the whole page).
+  if (!token || !user) {
+    if (token) clearAuthStorage();
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    clearAuthStorage();
     navigate('/login');
   };
 

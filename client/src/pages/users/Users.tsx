@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/axios';
+import { getStoredUser } from '@/lib/storage';
 import { Button } from '@/components/ui/button';
 import { Plus, Users as UsersIcon, ShieldCheck, ShieldOff } from 'lucide-react';
 
@@ -17,13 +18,7 @@ const ROLE_OPTIONS = ['MANAGER', 'EMPLOYEE', 'ADMIN'];
 
 export default function Users() {
   const queryClient = useQueryClient();
-  const currentUserId = (() => {
-    try {
-      return JSON.parse(localStorage.getItem('user') || 'null')?.id as string | undefined;
-    } catch {
-      return undefined;
-    }
-  })();
+  const currentUserId = getStoredUser()?.id;
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [form, setForm] = useState({ name: '', email: '', password: '', role: 'MANAGER' });

@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/axios';
+import { getStoredUser } from '@/lib/storage';
 import { Button } from '@/components/ui/button';
 import { 
   IndianRupee, 
@@ -50,8 +51,7 @@ function getTodayLocalDate(): string {
 export default function Payments() {
   const queryClient = useQueryClient();
 
-  const userStr = localStorage.getItem('user');
-  const currentUser = userStr ? JSON.parse(userStr) : null;
+  const currentUser = getStoredUser();
   const isAdmin = currentUser?.role === 'ADMIN';
 
   // Modal State - simple worker settlement

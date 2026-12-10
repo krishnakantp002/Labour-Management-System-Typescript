@@ -1,11 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/axios';
+import { Button } from '@/components/ui/button';
 import { 
   Users, 
   Truck, 
   IndianRupee, 
   Wallet,
-  Clock
+  Clock,
+  RefreshCw,
+  AlertCircle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -25,7 +28,7 @@ interface DashboardStats {
 }
 
 export default function Dashboard() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['dashboard'],
     queryFn: async () => {
       const res = await api.get('/dashboard/stats');
@@ -44,7 +47,33 @@ export default function Dashboard() {
     );
   }
 
-  if (!data) return null;
+  // Never render nothing: on a cold API / network failure show a retry card
+  // instead of an empty page (which looked like a blank screen on refresh).
+  if (isError || !data) {
+    return (
+      <div className="p-8 max-w-7xl mx-auto flex items-center justify-center min-h-[50vh]">
+        <div className="max-w-md w-full text-center bg-white border border-slate-200 rounded-2xl p-8 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-4">
+            <AlertCircle className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-bold text-slate-900">Couldn't load the dashboard</h2>
+          <p className="text-sm text-slate-500 mt-2">
+            The server may be waking up or your connection dropped. Try again in a moment.
+          </p>
+          <Button
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="mt-5 bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+          >
+            <RefreshCw className={cn('w-4 h-4 mr-2', isFetching && 'animate-spin')} />
+            {isFetching ? 'Retrying...' : 'Retry'}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const recentWork = data.recentWork ?? [];
 
   const statCards = [
     {
@@ -132,7 +161,7 @@ export default function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {data.recentWork.map((entry) => (
+              {recentWork.map((entry) => (
                 <tr key={entry.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
                   <td className="py-4 px-4 text-sm text-slate-500 font-medium">
                     {new Date(entry.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -154,7 +183,7 @@ export default function Dashboard() {
                   </td>
                 </tr>
               ))}
-              {data.recentWork.length === 0 && (
+              {recentWork.length === 0 && (
                 <tr>
                   <td colSpan={5} className="py-16 text-center text-slate-400">
                     No work logged recently.

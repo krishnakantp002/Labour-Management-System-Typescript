@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { api } from '@/lib/axios';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { saveAuthStorage } from '@/lib/storage';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -16,8 +17,13 @@ export default function Login() {
       return data;
     },
     onSuccess: (res) => {
-      localStorage.setItem('token', res.data.token);
-      localStorage.setItem('user', JSON.stringify(res.data.user));
+      const token = res?.data?.token;
+      const user = res?.data?.user;
+      if (!token || !user) {
+        setError('Login response was incomplete. Please try again.');
+        return;
+      }
+      saveAuthStorage(token, user);
       navigate('/dashboard');
     },
     onError: (err: any) => {
