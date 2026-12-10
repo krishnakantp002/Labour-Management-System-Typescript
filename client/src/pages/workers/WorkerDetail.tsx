@@ -9,6 +9,7 @@ import {
   TrendingUp,
   Package,
   Truck,
+  Factory,
   Clock,
   Filter,
   User,
@@ -24,6 +25,7 @@ interface WorkerInfo {
   name: string;
   phone: string | null;
   status: 'ACTIVE' | 'INACTIVE';
+  partition_type: 'PRODUCTION' | 'LOADING';
   remarks: string | null;
   created_at: string;
 }
@@ -207,6 +209,20 @@ export default function WorkerDetail() {
                   }`}
                 >
                   {worker?.status}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                    worker?.partition_type === 'LOADING'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-sky-100 text-sky-800'
+                  }`}
+                >
+                  {worker?.partition_type === 'LOADING' ? (
+                    <Truck className="w-3 h-3" />
+                  ) : (
+                    <Factory className="w-3 h-3" />
+                  )}
+                  {worker?.partition_type === 'LOADING' ? 'Loading' : 'Production'}
                 </span>
               </div>
               <div className="flex items-center gap-4 mt-1">

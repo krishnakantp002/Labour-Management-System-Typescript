@@ -3,12 +3,21 @@ import { z } from 'zod';
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
 
 // ─── Create Work Entry ──────────────────────────────────────
-export const createWorkEntrySchema = z.object({
-  workerId: z.string().uuid('Invalid worker ID'),
-  productId: z.string().uuid('Invalid product ID'),
-  quantityTons: z.number().positive('Quantity must be positive'),
-  workDate: z.string().regex(dateRegex, 'Date must be YYYY-MM-DD format'),
-});
+// Accepts either a single `workerId` or a list of `workerIds`.
+// When multiple workers are given, the total quantity (and therefore the
+// amount) is split equally between them.
+export const createWorkEntrySchema = z
+  .object({
+    workerId: z.string().uuid('Invalid worker ID').optional(),
+    workerIds: z.array(z.string().uuid('Invalid worker ID')).optional(),
+    productId: z.string().uuid('Invalid product ID'),
+    quantityTons: z.number().positive('Quantity must be positive'),
+    workDate: z.string().regex(dateRegex, 'Date must be YYYY-MM-DD format'),
+  })
+  .refine(
+    (data) => Boolean(data.workerId) || Boolean(data.workerIds && data.workerIds.length > 0),
+    { message: 'Select at least one worker', path: ['workerIds'] }
+  );
 
 // ─── Bulk Work Entry ────────────────────────────────────────
 export const bulkWorkEntrySchema = z.object({

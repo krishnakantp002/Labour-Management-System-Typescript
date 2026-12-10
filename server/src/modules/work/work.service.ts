@@ -52,20 +52,102 @@ async function getCurrentRate(productId: string): Promise<number> {
   return parseFloat(result.rows[0].rate_per_ton);
 }
 
-export async function createWorkEntry(input: CreateWorkEntryInput, recordedById: string) {
-  const { workerId, productId, quantityTons, workDate } = input;
-  const rateUsed = await getCurrentRate(productId);
-  const amount = parseFloat((quantityTons * rateUsed).toFixed(2));
-  const id = uuidv4();
+const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 
-  await query(
-    `INSERT INTO work_entries (id, worker_id, product_id, quantity_tons, rate_used, amount, work_date, recorded_by_id) 
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, workerId, productId, quantityTons, rateUsed, amount, workDate, recordedById]
+/**
+ * Splits a total quantity into `count` equal parts (2 decimal places) whose
+ * sum is exactly the original total. Leftover hundredths go to the first
+ * workers, e.g. 10.00 tons among 3 → [3.34, 3.33, 3.33].
+ */
+function splitEqually(total: number, count: number): number[] {
+  const totalHundredths = Math.round(total * 100);
+  const base = Math.floor(totalHundredths / count);
+  const remainder = totalHundredths - base * count;
+
+  return Array.from({ length: count }, (_, i) =>
+    (base + (i < remainder ? 1 : 0)) / 100
   );
+}
 
-  const result = await query<WorkEntryRow>('SELECT * FROM work_entries WHERE id = ?', [id]);
-  return result.rows[0];
+export async function createWorkEntry(input: CreateWorkEntryInput, recordedById: string) {
+  const { productId, quantityTons, workDate } = input;
+
+  const workerIds = [
+    ...new Set(
+      input.workerIds && input.workerIds.length > 0
+        ? input.workerIds
+        : input.workerId
+          ? [input.workerId]
+          : []
+    ),
+  ];
+
+  if (workerIds.length === 0) {
+    throw Object.assign(new Error('Select at least one worker'), { statusCode: 400 });
+  }
+
+  const rateUsed = await getCurrentRate(productId);
+  const totalAmount = round2(quantityTons * rateUsed);
+
+  // ─── Single worker: keep the original behaviour ───────────
+  if (workerIds.length === 1) {
+    const id = uuidv4();
+
+    await query(
+      `INSERT INTO work_entries (id, worker_id, product_id, quantity_tons, rate_used, amount, work_date, recorded_by_id) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, workerIds[0], productId, quantityTons, rateUsed, totalAmount, workDate, recordedById]
+    );
+
+    const result = await query<WorkEntryRow>('SELECT * FROM work_entries WHERE id = ?', [id]);
+    return result.rows[0];
+  }
+
+  // ─── Multiple workers: divide the quantity (and amount) equally ───
+  const quantities = splitEqually(quantityTons, workerIds.length);
+
+  if (quantities[quantities.length - 1] <= 0) {
+    throw Object.assign(
+      new Error(
+        `Total quantity is too small to split among ${workerIds.length} workers. Minimum is ${(
+          workerIds.length / 100
+        ).toFixed(2)} tons.`
+      ),
+      { statusCode: 400 }
+    );
+  }
+
+  const amounts = quantities.map((qty) => round2(qty * rateUsed));
+  const amountsSum = round2(amounts.reduce((sum, a) => sum + a, 0));
+  // Absorb any rounding difference in the first share so the total stays exact.
+  amounts[0] = round2(amounts[0] + round2(totalAmount - amountsSum));
+
+  const results = await transaction(async (client: any) => {
+    const created = [];
+
+    for (let i = 0; i < workerIds.length; i++) {
+      const id = uuidv4();
+
+      await client.query(
+        `INSERT INTO work_entries (id, worker_id, product_id, quantity_tons, rate_used, amount, work_date, recorded_by_id) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, workerIds[i], productId, quantities[i], rateUsed, amounts[i], workDate, recordedById]
+      );
+
+      const [rows] = await client.query('SELECT * FROM work_entries WHERE id = ?', [id]);
+      created.push(rows[0]);
+    }
+
+    return created;
+  });
+
+  return {
+    workerCount: results.length,
+    totalQuantityTons: quantityTons,
+    totalAmount: totalAmount.toFixed(2),
+    rateUsed,
+    entries: results,
+  };
 }
 
 export async function bulkCreateWorkEntries(input: BulkWorkEntryInput, recordedById: string) {

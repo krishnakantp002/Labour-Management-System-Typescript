@@ -9,7 +9,11 @@ export async function create(req: AuthRequest, res: Response): Promise<void> {
   try {
     if (!req.user) { sendError(res, 'Not authenticated', 401); return; }
     const entry = await workService.createWorkEntry(req.body, req.user.id);
-    sendSuccess(res, entry, 'Work entry recorded', 201);
+    const message =
+      'workerCount' in entry
+        ? `${entry.workerCount} work entries recorded (amount split equally)`
+        : 'Work entry recorded';
+    sendSuccess(res, entry, message, 201);
   } catch (error: unknown) {
     const err = error as Error & { statusCode?: number };
     sendError(res, err.message, err.statusCode || 500);

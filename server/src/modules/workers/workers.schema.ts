@@ -1,10 +1,13 @@
 import { z } from 'zod';
 
+const partitionType = z.enum(['PRODUCTION', 'LOADING']);
+
 // ─── Create Worker ──────────────────────────────────────────
 export const createWorkerSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters').max(255),
   phone: z.string().max(20).optional(),
   remarks: z.string().max(500).optional(),
+  partitionType: partitionType.default('PRODUCTION'),
 });
 
 // ─── Update Worker ──────────────────────────────────────────
@@ -13,6 +16,7 @@ export const updateWorkerSchema = z.object({
   phone: z.string().max(20).nullable().optional(),
   photoUrl: z.string().url().nullable().optional(),
   remarks: z.string().max(500).nullable().optional(),
+  partitionType: partitionType.optional(),
 });
 
 // ─── Toggle Status ──────────────────────────────────────────
@@ -26,7 +30,8 @@ export const listWorkersQuery = z.object({
   limit: z.coerce.number().int().min(1).max(1000).default(20),
   search: z.string().optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
-  sortBy: z.enum(['name', 'worker_id', 'created_at', 'status']).default('created_at'),
+  partitionType: partitionType.optional(),
+  sortBy: z.enum(['name', 'worker_id', 'created_at', 'status', 'partition_type']).default('created_at'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
 

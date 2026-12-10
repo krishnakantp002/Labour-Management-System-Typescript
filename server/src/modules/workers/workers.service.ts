@@ -14,6 +14,7 @@ interface WorkerRow {
   phone: string | null;
   photo_url: string | null;
   status: string;
+  partition_type: 'PRODUCTION' | 'LOADING';
   remarks: string | null;
   created_by_id: string;
   created_at: Date;
@@ -37,15 +38,15 @@ export async function createWorker(input: CreateWorkerInput, createdById: string
   const workerId = await generateWorkerId();
   const id = uuidv4();
   await query(
-    `INSERT INTO workers (id, worker_id, name, phone, remarks, created_by_id)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [id, workerId, input.name, input.phone || null, input.remarks || null, createdById]
+    `INSERT INTO workers (id, worker_id, name, phone, partition_type, remarks, created_by_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [id, workerId, input.name, input.phone || null, input.partitionType, input.remarks || null, createdById]
   );
   return getWorkerById(id);
 }
 
 export async function getWorkers(filters: ListWorkersQuery) {
-  const { page, limit, search, status, sortBy, sortOrder } = filters;
+  const { page, limit, search, status, partitionType, sortBy, sortOrder } = filters;
   const offset = (page - 1) * limit;
   const conditions: string[] = [];
   const params: unknown[] = [];
@@ -60,12 +61,18 @@ export async function getWorkers(filters: ListWorkersQuery) {
     params.push(status);
   }
 
+  if (partitionType) {
+    conditions.push(`w.partition_type = ?`);
+    params.push(partitionType);
+  }
+
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const allowedSortColumns: Record<string, string> = {
     name: 'w.name',
     worker_id: 'w.worker_id',
     created_at: 'w.created_at',
     status: 'w.status',
+    partition_type: 'w.partition_type',
   };
   const sortColumn = allowedSortColumns[sortBy] || 'w.created_at';
   const order = sortOrder === 'asc' ? 'ASC' : 'DESC';
@@ -141,6 +148,10 @@ export async function updateWorker(id: string, input: UpdateWorkerInput) {
   if (input.remarks !== undefined) {
     setClauses.push(`remarks = ?`);
     params.push(input.remarks);
+  }
+  if (input.partitionType !== undefined) {
+    setClauses.push(`partition_type = ?`);
+    params.push(input.partitionType);
   }
 
   if (setClauses.length === 0) {

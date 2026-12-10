@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/axios';
 import { Button } from '@/components/ui/button';
-import { Calendar, Plus, Truck, Package, Search, Check, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Calendar, Plus, Truck, Package, Search, Check, AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface Worker {
@@ -46,7 +46,7 @@ export default function WorkEntry() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   
   const [form, setForm] = useState({
-    workerId: '',
+    workerIds: [] as string[],
     productId: '',
     quantityTons: ''
   });
@@ -81,14 +81,16 @@ export default function WorkEntry() {
   });
 
   const selectedProduct = products.find(p => p.id === form.productId);
-  const selectedWorker = workers.find(w => w.id === form.workerId);
+  const selectedWorkers = workers.filter(w => form.workerIds.includes(w.id));
+  const selectedCount = form.workerIds.length;
   const currentRate = selectedProduct?.rate_per_ton ? Number(selectedProduct.rate_per_ton) : 0;
   const estimatedWage = currentRate && form.quantityTons ? (Number(form.quantityTons) * currentRate) : 0;
+  const perWorkerWage = selectedCount > 0 ? estimatedWage / selectedCount : 0;
 
   const submitMutation = useMutation({
     mutationFn: async () => {
       await api.post('/work', {
-        workerId: form.workerId,
+        workerIds: form.workerIds,
         productId: form.productId,
         quantityTons: Number(form.quantityTons),
         workDate: date
@@ -97,9 +99,13 @@ export default function WorkEntry() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['work-entries', date] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      setSuccessMessage('Work entry logged successfully!');
+      setSuccessMessage(
+        form.workerIds.length > 1
+          ? `Work logged for ${form.workerIds.length} workers — amount split equally.`
+          : 'Work entry logged successfully!'
+      );
       setValidationError(null);
-      setForm(prev => ({ ...prev, quantityTons: '' })); // reset quantity, preserve worker and product for fast batch entry
+      setForm(prev => ({ ...prev, quantityTons: '' })); // reset quantity, preserve workers and product for fast batch entry
       setTimeout(() => setSuccessMessage(null), 3500);
     },
     onError: (err: any) => {
@@ -113,8 +119,8 @@ export default function WorkEntry() {
     setValidationError(null);
     setSuccessMessage(null);
 
-    if (!form.workerId) {
-      setValidationError('Please select a worker from the list.');
+    if (form.workerIds.length === 0) {
+      setValidationError('Please select at least one worker from the list.');
       return;
     }
     if (!form.productId) {
@@ -125,14 +131,45 @@ export default function WorkEntry() {
       setValidationError('Please enter a valid quantity in tons (greater than 0).');
       return;
     }
+    if (Math.round(Number(form.quantityTons) * 100) < form.workerIds.length) {
+      setValidationError(
+        `Total quantity is too small to split among ${form.workerIds.length} workers (minimum 0.01 tons each).`
+      );
+      return;
+    }
 
     submitMutation.mutate();
+  };
+
+  const toggleWorker = (id: string) => {
+    setForm(prev => ({
+      ...prev,
+      workerIds: prev.workerIds.includes(id)
+        ? prev.workerIds.filter(workerId => workerId !== id)
+        : [...prev.workerIds, id]
+    }));
+    setValidationError(null);
   };
 
   const filteredWorkers = workers.filter(w => 
     w.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
     w.worker_id.toLowerCase().includes(searchTerm.toLowerCase())
   );
+  const allFilteredSelected =
+    filteredWorkers.length > 0 && filteredWorkers.every(w => form.workerIds.includes(w.id));
+
+  const toggleSelectAllFiltered = () => {
+    const filteredIds = filteredWorkers.map(w => w.id);
+    setForm(prev => {
+      if (allFilteredSelected) {
+        return { ...prev, workerIds: prev.workerIds.filter(id => !filteredIds.includes(id)) };
+      }
+      const next = new Set(prev.workerIds);
+      filteredIds.forEach(id => next.add(id));
+      return { ...prev, workerIds: [...next] };
+    });
+    setValidationError(null);
+  };
 
   return (
     <div className="p-8 max-w-6xl mx-auto animate-in">
@@ -148,8 +185,8 @@ export default function WorkEntry() {
             value={date}
             onChange={(e) => {
               setDate(e.target.value);
-              // reset selected worker if date changes
-              setForm(prev => ({ ...prev, workerId: '' }));
+              // reset selected workers if date changes
+              setForm(prev => ({ ...prev, workerIds: [] }));
               setValidationError(null);
             }}
             className="outline-none text-slate-700 font-medium bg-transparent mr-2 cursor-pointer"
@@ -187,7 +224,7 @@ export default function WorkEntry() {
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="block text-sm font-semibold text-slate-700">
-                  Select Worker <span className="text-rose-500">*</span>
+                  Select Workers <span className="text-rose-500">*</span>
                 </label>
                 <span className="text-xs text-slate-400">
                   {workers.length} present today
@@ -206,6 +243,24 @@ export default function WorkEntry() {
                 />
               </div>
 
+              {/* Select all helper */}
+              {workers.length > 0 && filteredWorkers.length > 0 && (
+                <div className="flex items-center justify-between mb-1.5 px-0.5">
+                  <span className="text-[11px] text-slate-400">
+                    Tap workers to select one or more
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllFiltered}
+                    className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                  >
+                    {allFilteredSelected
+                      ? 'Clear filtered'
+                      : `Select all${searchTerm ? ' filtered' : ''} (${filteredWorkers.length})`}
+                  </button>
+                </div>
+              )}
+
               {/* Interactive Worker List Box */}
               {workers.length === 0 ? (
                 <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs text-center space-y-1">
@@ -220,23 +275,29 @@ export default function WorkEntry() {
                     </div>
                   ) : (
                     filteredWorkers.map((w) => {
-                      const isSelected = form.workerId === w.id;
+                      const isSelected = form.workerIds.includes(w.id);
                       return (
                         <button
                           key={w.id}
                           type="button"
-                          onClick={() => {
-                            setForm((prev) => ({ ...prev, workerId: w.id }));
-                            setValidationError(null);
-                          }}
+                          aria-pressed={isSelected}
+                          onClick={() => toggleWorker(w.id)}
                           className={cn(
                             "w-full text-left px-3.5 py-2.5 flex items-center justify-between text-sm transition-all cursor-pointer group",
                             isSelected
                               ? "bg-indigo-50/90 text-indigo-950 font-semibold border-l-4 border-indigo-600"
-                              : "text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+                              : "text-slate-700 hover:bg-slate-50 hover:text-slate-900 border-l-4 border-transparent"
                           )}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
+                            <span className={cn(
+                              "w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors",
+                              isSelected
+                                ? "bg-indigo-600 border-indigo-600"
+                                : "border-slate-300 bg-white group-hover:border-indigo-400"
+                            )}>
+                              {isSelected && <Check className="w-3 h-3 text-white" />}
+                            </span>
                             <span className={cn(
                               "text-[11px] font-mono px-2 py-0.5 rounded-md shrink-0 font-medium",
                               isSelected 
@@ -247,10 +308,8 @@ export default function WorkEntry() {
                             </span>
                             <span className="truncate">{w.name}</span>
                           </div>
-                          {isSelected ? (
-                            <Check className="w-4 h-4 text-indigo-600 shrink-0" />
-                          ) : (
-                            <span className="text-[11px] text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity">Select</span>
+                          {isSelected && (
+                            <span className="text-[11px] font-semibold text-indigo-600 shrink-0">Selected</span>
                           )}
                         </button>
                       );
@@ -259,11 +318,39 @@ export default function WorkEntry() {
                 </div>
               )}
 
-              {/* Selected Worker indicator */}
-              {selectedWorker && (
-                <div className="mt-2 px-3 py-1.5 rounded-lg bg-indigo-50/70 border border-indigo-100 flex items-center justify-between text-xs text-indigo-900">
-                  <span className="text-indigo-600 font-medium">Selected:</span>
-                  <span className="font-bold">{selectedWorker.name} ({selectedWorker.worker_id})</span>
+              {/* Selected Workers summary */}
+              {selectedCount > 0 && (
+                <div className="mt-2 space-y-2">
+                  <div className="px-3 py-1.5 rounded-lg bg-indigo-50/70 border border-indigo-100 flex items-center justify-between text-xs text-indigo-900">
+                    <span className="text-indigo-600 font-medium">Selected:</span>
+                    <span className="font-bold">
+                      {selectedCount} worker{selectedCount > 1 ? 's' : ''}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedWorkers.map(w => (
+                      <span
+                        key={w.id}
+                        className="inline-flex items-center gap-1 pl-2 pr-1 py-1 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-700 shadow-sm"
+                      >
+                        <span className="font-semibold">{w.name}</span>
+                        <span className="text-slate-400 font-mono">{w.worker_id}</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleWorker(w.id)}
+                          aria-label={`Remove ${w.name}`}
+                          className="ml-0.5 p-0.5 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  {selectedCount > 1 && (
+                    <p className="text-[11px] text-slate-500">
+                      Total quantity and amount will be divided equally between the selected workers.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -299,7 +386,7 @@ export default function WorkEntry() {
             {/* Quantity */}
             <div>
               <label className="block text-sm font-semibold text-slate-700 mb-1">
-                Quantity (Tons) <span className="text-rose-500">*</span>
+                {selectedCount > 1 ? 'Total Quantity (Tons)' : 'Quantity (Tons)'} <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <Truck className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
@@ -317,13 +404,34 @@ export default function WorkEntry() {
                   required
                 />
               </div>
+              {selectedCount > 1 && (
+                <p className="text-xs text-slate-500 mt-1">
+                  Total for all {selectedCount} selected workers — split equally on save.
+                </p>
+              )}
             </div>
 
             {/* Wage Calculation Preview */}
             {estimatedWage > 0 && (
-              <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3 flex items-center justify-between text-xs">
-                <span className="text-emerald-700 font-medium">Estimated Wage:</span>
-                <span className="text-emerald-800 font-bold text-sm">₹{estimatedWage.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-emerald-700 font-medium">
+                    {selectedCount > 1 ? 'Total Amount:' : 'Estimated Wage:'}
+                  </span>
+                  <span className="text-emerald-800 font-bold text-sm">
+                    ₹{estimatedWage.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                {selectedCount > 1 && (
+                  <div className="flex items-center justify-between border-t border-emerald-100 pt-1.5">
+                    <span className="text-emerald-700 font-medium">
+                      Each worker (≈):
+                    </span>
+                    <span className="text-emerald-800 font-bold">
+                      ₹{perWorkerWage.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -332,7 +440,11 @@ export default function WorkEntry() {
               className="w-full bg-indigo-600 hover:bg-indigo-700 text-white mt-2 py-6 text-base shadow-lg shadow-indigo-200 cursor-pointer"
               disabled={submitMutation.isPending}
             >
-              {submitMutation.isPending ? 'Logging...' : 'Log Entry'}
+              {submitMutation.isPending
+                ? 'Logging...'
+                : selectedCount > 1
+                  ? `Log Entry for ${selectedCount} Workers`
+                  : 'Log Entry'}
             </Button>
           </form>
         </div>
