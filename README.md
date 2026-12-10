@@ -31,7 +31,7 @@ Record who worked, on which product, for how many tons, at which rate — then s
 - [Project structure](#project-structure)
 - [Getting started](#getting-started)
 - [Environment variables](#environment-variables)
-- [Demo credentials](#demo-credentials)
+- [Initial admin account](#initial-admin-account)
 - [Roles & permissions](#roles--permissions)
 - [API reference](#api-reference)
 - [Deployment](#deployment)
@@ -212,17 +212,11 @@ All backend responses use one envelope:
 
 Errors return `{ "success": false, "message": "...", "errors": { } }`.
 
-## Demo credentials
+## Initial admin account
 
-Created only by `npm run db:seed`:
+`npm run db:seed` creates the first `ADMIN` account together with sample workers, products, and rates. The seed script defines the starting email and password locally — open `server/database/seed.ts` to see them, and change the password on first sign-in.
 
-| Field | Value |
-| --- | --- |
-| Email | `admin@lms.com` |
-| Password | `admin123` |
-| Role | `ADMIN` |
-
-> **Security:** these credentials exist only after you run `npm run db:seed` against your own database. If you seeded a hosted instance, sign in and change the password immediately — this file is public. Never run the seed against a database that holds real data.
+> Never run the seed against a database holding real data, and never commit real credentials to this repository.
 
 ## Roles & permissions
 
