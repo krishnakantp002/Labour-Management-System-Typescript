@@ -2,15 +2,37 @@ import { useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/axios';
 import { getStoredUser } from '@/lib/storage';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Calendar, Save, CheckCircle2, XCircle, Utensils, IndianRupee } from 'lucide-react';
+import { Calendar, Save, CheckCircle2, XCircle, Utensils, IndianRupee, Users, Factory, Truck } from 'lucide-react';
+
+type PartitionType = 'PRODUCTION' | 'LOADING';
+type PartitionFilter = 'ALL' | PartitionType;
 
 interface Worker {
   id: string;
   worker_id: string;
   name: string;
   status: string;
+  partition_type?: PartitionType;
+  partition_types?: PartitionType[];
 }
+
+const rolesOf = (worker: Worker): PartitionType[] =>
+  worker.partition_types?.length
+    ? worker.partition_types
+    : worker.partition_type
+      ? [worker.partition_type]
+      : [];
+
+const partitionLabel = (partition: PartitionType) =>
+  partition === 'LOADING' ? 'Loading' : 'Production';
+
+const PARTITION_TABS = [
+  { key: 'ALL', label: 'All Workers', icon: Users },
+  { key: 'PRODUCTION', label: 'Production', icon: Factory },
+  { key: 'LOADING', label: 'Loading', icon: Truck },
+] as const;
 
 interface AttendanceRecord {
   id: string;
@@ -29,6 +51,7 @@ export default function Attendance() {
   const currentUser = getStoredUser();
   const isAdmin = currentUser?.role === 'ADMIN';
   const [date, setDate] = useState(getLocalDateString());
+  const [partitionFilter, setPartitionFilter] = useState<PartitionFilter>('ALL');
   const [localAttendance, setLocalAttendance] = useState<Record<string, 'PRESENT' | 'ABSENT'>>({});
   const [foodRateInput, setFoodRateInput] = useState('');
 
@@ -58,11 +81,23 @@ export default function Attendance() {
   const { data: workers = [] } = useQuery({
     queryKey: ['workers'],
     queryFn: async () => {
-      const res = await api.get('/workers');
+      const res = await api.get('/workers', {
+        params: { limit: 1000, sortBy: 'name', sortOrder: 'asc' }
+      });
       // Only show active workers for attendance
       return (res.data.data as Worker[]).filter(w => w.status === 'ACTIVE');
     }
   });
+
+  const partitionCounts: Record<PartitionFilter, number> = {
+    ALL: workers.length,
+    PRODUCTION: workers.filter(w => rolesOf(w).includes('PRODUCTION')).length,
+    LOADING: workers.filter(w => rolesOf(w).includes('LOADING')).length,
+  };
+
+  const filteredWorkers = workers.filter(
+    (worker) => partitionFilter === 'ALL' || rolesOf(worker).includes(partitionFilter)
+  );
 
   const { data: attendanceData = [], isLoading: isLoadingAttendance } = useQuery({
     queryKey: ['attendance', date],
@@ -105,7 +140,7 @@ export default function Attendance() {
 
   const handleMarkAll = (status: 'PRESENT' | 'ABSENT') => {
     const newMap = { ...localAttendance };
-    workers.forEach(w => {
+    filteredWorkers.forEach(w => {
       newMap[w.id] = status;
     });
     setLocalAttendance(newMap);
@@ -186,6 +221,37 @@ export default function Attendance() {
       </div>
 
       <div className="glass p-6 rounded-2xl border border-slate-100 shadow-sm">
+        {/* Partition tabs */}
+        <div className="flex flex-wrap gap-2 mb-6">
+          {PARTITION_TABS.map(({ key, label, icon: Icon }) => {
+            const isActive = partitionFilter === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setPartitionFilter(key)}
+                className={cn(
+                  "inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border transition-all cursor-pointer",
+                  isActive
+                    ? "bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-200"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-700"
+                )}
+              >
+                <Icon className="w-4 h-4" />
+                {label}
+                <span
+                  className={cn(
+                    "text-[11px] px-1.5 py-0.5 rounded-md font-bold",
+                    isActive ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
+                  )}
+                >
+                  {partitionCounts[key]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         <div className="flex justify-between items-center mb-6 pb-6 border-b border-slate-100">
           <div className="flex gap-3">
             <Button variant="outline" onClick={() => handleMarkAll('PRESENT')} className="text-emerald-600 border-emerald-200 hover:bg-emerald-50">
@@ -210,7 +276,7 @@ export default function Attendance() {
           <div className="py-12 text-center text-slate-500">Loading attendance data...</div>
         ) : (
           <div className="grid gap-3">
-            {workers.map((worker) => {
+            {filteredWorkers.map((worker) => {
               const currentStatus = localAttendance[worker.id];
               return (
                 <div key={worker.id} className="flex items-center justify-between p-4 rounded-xl border border-slate-100 bg-white hover:border-indigo-100 transition-colors">
@@ -219,7 +285,25 @@ export default function Attendance() {
                       {worker.name.charAt(0)}
                     </div>
                     <div>
-                      <h3 className="font-semibold text-slate-800">{worker.name}</h3>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-semibold text-slate-800">{worker.name}</h3>
+                        {rolesOf(worker).map((role) => (
+                          <span
+                            key={role}
+                            className={cn(
+                              "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold",
+                              role === 'LOADING'
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-sky-100 text-sky-800"
+                            )}
+                          >
+                            {role === 'LOADING'
+                              ? <Truck className="w-3 h-3" />
+                              : <Factory className="w-3 h-3" />}
+                            {partitionLabel(role)}
+                          </span>
+                        ))}
+                      </div>
                       <p className="text-xs text-slate-400 font-medium">{worker.worker_id}</p>
                       {currentStatus === 'PRESENT' && foodAllowancePerDay > 0 && (
                         <p className="text-xs font-medium text-rose-600 mt-0.5">
@@ -255,9 +339,11 @@ export default function Attendance() {
               );
             })}
             
-            {workers.length === 0 && (
+            {filteredWorkers.length === 0 && (
               <div className="py-12 text-center text-slate-500">
-                No active workers found. Add some workers first.
+                {workers.length === 0
+                  ? 'No active workers found. Add some workers first.'
+                  : `No active workers found in the ${partitionLabel(partitionFilter as PartitionType)} role.`}
               </div>
             )}
           </div>
