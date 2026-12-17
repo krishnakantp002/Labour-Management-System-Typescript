@@ -52,6 +52,7 @@ export default function Workers() {
     partitionTypes: ['PRODUCTION']
   });
   const [editWorker, setEditWorker] = useState<Worker | null>(null);
+  const [editInitialStatus, setEditInitialStatus] = useState<Worker['status'] | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Worker | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -79,13 +80,17 @@ export default function Workers() {
 
   const updateMutation = useMutation({
     mutationFn: async (workerData: Worker) => {
-      const { id, today_attendance: _today_attendance, balance: _balance, earnings: _earnings, ...data } = workerData;
+      const { id, status, today_attendance: _today_attendance, balance: _balance, earnings: _earnings, ...data } = workerData;
       await api.put(`/workers/${id}`, { ...data, partitionTypes: rolesOf(workerData) });
+      if (editInitialStatus && status !== editInitialStatus) {
+        await api.patch(`/workers/${id}/status`, { status });
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['workers'] });
       setIsEditModalOpen(false);
       setEditWorker(null);
+      setEditInitialStatus(null);
     }
   });
 
@@ -295,6 +300,7 @@ export default function Workers() {
                           onClick={(e) => {
                             e.stopPropagation();
                             setEditWorker(worker);
+                            setEditInitialStatus(worker.status);
                             setIsEditModalOpen(true);
                           }}
                           className="p-2 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
@@ -465,7 +471,10 @@ export default function Workers() {
                 </select>
               </div>
               <div className="flex justify-end gap-3 pt-4">
-                <Button variant="outline" onClick={() => setIsEditModalOpen(false)}>Cancel</Button>
+                <Button variant="outline" onClick={() => {
+                  setIsEditModalOpen(false);
+                  setEditInitialStatus(null);
+                }}>Cancel</Button>
                 <Button 
                   className="bg-indigo-600 hover:bg-indigo-700 text-white"
                   onClick={() => updateMutation.mutate(editWorker)}
