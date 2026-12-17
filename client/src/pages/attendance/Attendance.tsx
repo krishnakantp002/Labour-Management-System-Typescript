@@ -1,8 +1,9 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/axios';
+import { getStoredUser } from '@/lib/storage';
 import { Button } from '@/components/ui/button';
-import { Calendar, Save, CheckCircle2, XCircle } from 'lucide-react';
+import { Calendar, Save, CheckCircle2, XCircle, Utensils, IndianRupee } from 'lucide-react';
 
 interface Worker {
   id: string;
@@ -25,8 +26,34 @@ const getLocalDateString = () => {
 
 export default function Attendance() {
   const queryClient = useQueryClient();
+  const currentUser = getStoredUser();
+  const isAdmin = currentUser?.role === 'ADMIN';
   const [date, setDate] = useState(getLocalDateString());
   const [localAttendance, setLocalAttendance] = useState<Record<string, 'PRESENT' | 'ABSENT'>>({});
+  const [foodRateInput, setFoodRateInput] = useState('');
+
+  const { data: foodSettings } = useQuery({
+    queryKey: ['settings', 'food-allowance'],
+    queryFn: async () => {
+      const res = await api.get('/settings/food-allowance');
+      return res.data.data as { foodAllowancePerDay: number };
+    }
+  });
+
+  const foodAllowancePerDay = foodSettings?.foodAllowancePerDay ?? 0;
+
+  useEffect(() => {
+    if (foodSettings) setFoodRateInput(String(foodSettings.foodAllowancePerDay));
+  }, [foodSettings]);
+
+  const updateFoodMutation = useMutation({
+    mutationFn: async (amount: number) => {
+      await api.put('/settings/food-allowance', { foodAllowancePerDay: amount });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['settings', 'food-allowance'] });
+    }
+  });
 
   const { data: workers = [] } = useQuery({
     queryKey: ['workers'],
@@ -65,6 +92,10 @@ export default function Attendance() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['attendance', date] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['workers'] });
+      queryClient.invalidateQueries({ queryKey: ['worker-earnings'] });
+      queryClient.invalidateQueries({ queryKey: ['payments-pending'] });
+      queryClient.invalidateQueries({ queryKey: ['report-worker-summary'] });
     }
   });
 
@@ -109,6 +140,51 @@ export default function Attendance() {
         </div>
       </div>
 
+      <div className="glass p-5 rounded-2xl border border-amber-100 bg-amber-50/50 shadow-sm mb-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <Utensils className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-bold text-slate-800">Daily Food Allowance</h2>
+              <p className="text-sm text-slate-600 mt-0.5">
+                <span className="font-bold text-amber-700">₹{foodAllowancePerDay.toLocaleString('en-IN')}/day</span>{' '}
+                is automatically deducted from wages for each day a worker is marked <span className="font-semibold text-emerald-700">Present</span>.
+              </p>
+            </div>
+          </div>
+          {isAdmin ? (
+            <div className="flex items-center gap-2">
+              <label className="text-xs font-semibold text-slate-500 whitespace-nowrap">Rate (₹/day)</label>
+              <div className="relative">
+                <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={foodRateInput}
+                  onChange={(e) => setFoodRateInput(e.target.value)}
+                  className="w-28 pl-8 pr-3 py-2 rounded-xl border border-amber-200 bg-white focus:ring-2 focus:ring-amber-400 outline-none text-sm font-semibold text-slate-800"
+                />
+              </div>
+              <Button
+                onClick={() => {
+                  const amount = Number(foodRateInput);
+                  if (Number.isFinite(amount) && amount >= 0) updateFoodMutation.mutate(amount);
+                }}
+                disabled={foodRateInput === '' || Number(foodRateInput) < 0 || updateFoodMutation.isPending}
+                className="bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
+              >
+                {updateFoodMutation.isPending ? 'Saving...' : 'Save Rate'}
+              </Button>
+            </div>
+          ) : (
+            <span className="text-xs font-medium text-slate-400">Only admins can change this rate</span>
+          )}
+        </div>
+      </div>
+
       <div className="glass p-6 rounded-2xl border border-slate-100 shadow-sm">
         <div className="flex justify-between items-center mb-6 pb-6 border-b border-slate-100">
           <div className="flex gap-3">
@@ -145,6 +221,11 @@ export default function Attendance() {
                     <div>
                       <h3 className="font-semibold text-slate-800">{worker.name}</h3>
                       <p className="text-xs text-slate-400 font-medium">{worker.worker_id}</p>
+                      {currentStatus === 'PRESENT' && foodAllowancePerDay > 0 && (
+                        <p className="text-xs font-medium text-rose-600 mt-0.5">
+                          Food allowance: -₹{foodAllowancePerDay.toLocaleString('en-IN')}
+                        </p>
+                      )}
                     </div>
                   </div>
                   

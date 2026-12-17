@@ -44,14 +44,19 @@ export class DashboardService {
         SELECT COALESCE(SUM(amount), 0) as total
         FROM work_entries
       `);
+      const totalFoodResult = await query<{ total: string }>(`
+        SELECT COALESCE(SUM(food_allowance), 0) as total
+        FROM attendance
+      `);
       const totalPaidResult = await query<{ total: string }>(`
         SELECT COALESCE((SELECT SUM(amount) FROM payments), 0)
              + COALESCE((SELECT SUM(amount) FROM extra_payments), 0) as total
       `);
       
       const totalEarned = parseFloat(totalEarnedResult.rows[0]?.total || '0');
+      const totalFoodDeduction = parseFloat(totalFoodResult.rows[0]?.total || '0');
       const totalPaid = parseFloat(totalPaidResult.rows[0]?.total || '0');
-      const pendingPayments = totalEarned - totalPaid;
+      const pendingPayments = totalEarned - totalFoodDeduction - totalPaid;
 
       const recentWorkResult = await query<any>(`
         SELECT 

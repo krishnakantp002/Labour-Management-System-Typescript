@@ -16,7 +16,8 @@ export class ReportsService {
           COALESCE(att.present_count, 0) as days_present,
           COALESCE(work_sum.total_tons, 0) as total_tons,
           COALESCE(work_sum.total_earned, 0) as total_earned,
-          COALESCE(pay_sum.total_paid, 0) as total_paid
+          COALESCE(pay_sum.total_paid, 0) as total_paid,
+          COALESCE(food_sum.total_food, 0) as food_deduction
         FROM workers w
         LEFT JOIN (
           SELECT worker_id, COUNT(*) as present_count
@@ -36,19 +37,36 @@ export class ReportsService {
           WHERE payment_date >= ? AND payment_date <= ?
           GROUP BY worker_id
         ) pay_sum ON w.id = pay_sum.worker_id
+        LEFT JOIN (
+          SELECT worker_id, SUM(food_allowance) as total_food
+          FROM attendance
+          WHERE date >= ? AND date <= ?
+          GROUP BY worker_id
+        ) food_sum ON w.id = food_sum.worker_id
         ORDER BY w.name ASC
       `;
-      const result = await query<any>(sqlQuery, [startDate, endDate, startDate, endDate, startDate, endDate]);
+      const result = await query<any>(sqlQuery, [
+        startDate, endDate,
+        startDate, endDate,
+        startDate, endDate,
+        startDate, endDate,
+      ]);
       
       // Calculate pending balance
-      return result.rows.map((row) => ({
-        ...row,
-        days_present: parseInt(row.days_present || '0', 10),
-        total_tons: parseFloat(row.total_tons || '0'),
-        total_earned: parseFloat(row.total_earned || '0'),
-        total_paid: parseFloat(row.total_paid || '0'),
-        pending_balance: parseFloat(row.total_earned || '0') - parseFloat(row.total_paid || '0')
-      }));
+      return result.rows.map((row) => {
+        const totalEarned = parseFloat(row.total_earned || '0');
+        const foodDeduction = parseFloat(row.food_deduction || '0');
+        const totalPaid = parseFloat(row.total_paid || '0');
+        return {
+          ...row,
+          days_present: parseInt(row.days_present || '0', 10),
+          total_tons: parseFloat(row.total_tons || '0'),
+          total_earned: totalEarned,
+          food_deduction: foodDeduction,
+          total_paid: totalPaid,
+          pending_balance: totalEarned - foodDeduction - totalPaid
+        };
+      });
     } catch (error) {
       throw error;
     }
@@ -60,7 +78,7 @@ export class ReportsService {
   static async getAttendanceReport(startDate: string, endDate: string) {
     try {
       const sqlQuery = `
-        SELECT a.date, a.status, a.check_in, a.check_out, w.worker_id, w.name as worker_name
+        SELECT a.date, a.status, a.check_in, a.check_out, a.food_allowance, w.worker_id, w.name as worker_name
         FROM attendance a
         JOIN workers w ON a.worker_id = w.id
         WHERE a.date >= ? AND a.date <= ?

@@ -24,6 +24,7 @@ interface WorkerRow {
   partition_types_csv?: string | null;
   today_attendance?: string | null;
   balance?: string;
+  food_deduction?: string;
   total_earned?: string;
   production_earned?: string;
   loading_earned?: string;
@@ -145,7 +146,8 @@ export async function getWorkers(filters: ListWorkersQuery) {
 
   const dataResult = await query<WorkerRow>(
     `SELECT w.*, u.name AS created_by_name, a.status AS today_attendance,
-            COALESCE(earned.total, 0) - COALESCE(paid.total, 0) - COALESCE(extra.total, 0) AS balance,
+            COALESCE(earned.total, 0) - COALESCE(food.total, 0) - COALESCE(paid.total, 0) - COALESCE(extra.total, 0) AS balance,
+            COALESCE(food.total, 0) AS food_deduction,
             COALESCE(earned.total, 0) AS total_earned,
             COALESCE(earned.production, 0) AS production_earned,
             COALESCE(earned.loading, 0) AS loading_earned,
@@ -170,6 +172,10 @@ export async function getWorkers(filters: ListWorkersQuery) {
        FROM extra_payments GROUP BY worker_id
      ) extra ON extra.worker_id = w.id
      LEFT JOIN (
+       SELECT worker_id, SUM(food_allowance) AS total
+       FROM attendance GROUP BY worker_id
+     ) food ON food.worker_id = w.id
+     LEFT JOIN (
        SELECT worker_id,
               GROUP_CONCAT(partition_type ORDER BY FIELD(partition_type, 'PRODUCTION', 'LOADING')) AS partition_types_csv
        FROM worker_partitions
@@ -183,6 +189,7 @@ export async function getWorkers(filters: ListWorkersQuery) {
 
   const workers = dataResult.rows.map((row) => ({
     ...row,
+    food_deduction: parseFloat(row.food_deduction || '0'),
     partition_types: parseRoles(row.partition_types_csv, row.partition_type),
     earnings: {
       production: parseFloat(row.production_earned || '0'),
@@ -287,17 +294,6 @@ export async function updateWorkerStatus(id: string, input: UpdateStatusInput) {
 }
 
 export async function deleteWorker(id: string) {
-  const workEntries = await query<CountRow>(
-    'SELECT COUNT(*) AS count FROM work_entries WHERE worker_id = ?',
-    [id]
-  );
-  if (parseInt(workEntries.rows[0].count, 10) > 0) {
-    throw Object.assign(
-      new Error('Cannot delete worker with existing work records. Deactivate instead.'),
-      { statusCode: 400 }
-    );
-  }
-
   const worker = await getWorkerById(id);
   await query('DELETE FROM workers WHERE id = ?', [id]);
   return worker;

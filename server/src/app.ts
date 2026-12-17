@@ -14,6 +14,7 @@ import extrasRoutes from './modules/extras/extras.routes';
 import dashboardRoutes from './modules/dashboard/dashboard.routes';
 import reportRoutes from './modules/reports/reports.routes';
 import logRoutes from './modules/logs/logs.routes';
+import settingsRoutes from './modules/settings/settings.routes';
 import { auditMiddleware } from './modules/logs/audit.middleware';
 
 const app = express();
@@ -60,6 +61,7 @@ app.use('/api/extras', extrasRoutes);        // Extra payments / outside persons
 app.use('/api/dashboard', dashboardRoutes);  // Phase 10
 app.use('/api/reports', reportRoutes);       // Phase 11
 app.use('/api/logs', logRoutes);             // Audit trail (Admin only)
+app.use('/api/settings', settingsRoutes);    // App settings (food allowance, etc.)
 
 // ─── 404 Handler ────────────────────────────────────────────
 app.use((_req, res) => {

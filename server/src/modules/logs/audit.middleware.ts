@@ -43,6 +43,8 @@ const RULES: AuditRule[] = [
   // Payments
   { method: 'POST',   pattern: /^\/api\/payments\/?$/,                 action: 'Recorded Payment',        entity: 'PAYMENT' },
   { method: 'DELETE', pattern: /^\/api\/payments\/[^/]+$/,             action: 'Deleted Payment',         entity: 'PAYMENT' },
+  // Settings
+  { method: 'PUT',    pattern: /^\/api\/settings\/food-allowance$/,    action: 'Changed Food Allowance',  entity: 'SETTING' },
   // Auth / User accounts
   { method: 'POST',   pattern: /^\/api\/auth\/register$/,              action: 'Created User Account',    entity: 'USER' },
   { method: 'PATCH',  pattern: /^\/api\/auth\/users\/[^/]+\/status$/,  action: 'Changed User Status',     entity: 'USER' },

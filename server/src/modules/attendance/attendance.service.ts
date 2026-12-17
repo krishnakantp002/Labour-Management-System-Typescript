@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { query, transaction } from '../../config/database';
+import { getFoodAllowancePerDay } from '../settings/settings.service';
 import {
   MarkAttendanceInput,
   BulkAttendanceInput,
@@ -12,6 +13,7 @@ interface AttendanceRow {
   worker_id: string;
   date: Date;
   status: string;
+  food_allowance: string;
   check_in: Date | null;
   check_out: Date | null;
   marked_by_id: string;
@@ -52,16 +54,18 @@ interface SummaryRow {
 export async function markAttendance(input: MarkAttendanceInput, markedById: string) {
   const { workerId, date, status, checkIn, checkOut } = input;
   const id = uuidv4();
+  const foodAllowance = status === 'PRESENT' ? await getFoodAllowancePerDay() : 0;
   
   await query(
-    `INSERT INTO attendance (id, worker_id, date, status, check_in, check_out, marked_by_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO attendance (id, worker_id, date, status, food_allowance, check_in, check_out, marked_by_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
        status = VALUES(status),
+       food_allowance = VALUES(food_allowance),
        check_in = VALUES(check_in),
        check_out = VALUES(check_out),
        marked_by_id = VALUES(marked_by_id)`,
-    [id, workerId, date, status, checkIn || null, checkOut || null, markedById]
+    [id, workerId, date, status, foodAllowance, checkIn || null, checkOut || null, markedById]
   );
 
   const result = await query<AttendanceRow>('SELECT * FROM attendance WHERE worker_id = ? AND date = ?', [workerId, date]);
@@ -70,21 +74,24 @@ export async function markAttendance(input: MarkAttendanceInput, markedById: str
 
 export async function bulkMarkAttendance(input: BulkAttendanceInput, markedById: string) {
   const { date, entries } = input;
+  const dailyFoodAllowance = await getFoodAllowancePerDay();
 
   const results = await transaction(async (client: any) => {
     const marked = [];
 
     for (const entry of entries) {
       const id = uuidv4();
+      const foodAllowance = entry.status === 'PRESENT' ? dailyFoodAllowance : 0;
       await client.query(
-        `INSERT INTO attendance (id, worker_id, date, status, check_in, check_out, marked_by_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO attendance (id, worker_id, date, status, food_allowance, check_in, check_out, marked_by_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            status = VALUES(status),
+           food_allowance = VALUES(food_allowance),
            check_in = VALUES(check_in),
            check_out = VALUES(check_out),
            marked_by_id = VALUES(marked_by_id)`,
-        [id, entry.workerId, date, entry.status, entry.checkIn || null, entry.checkOut || null, markedById]
+        [id, entry.workerId, date, entry.status, foodAllowance, entry.checkIn || null, entry.checkOut || null, markedById]
       );
       
       const [rows] = await client.query('SELECT * FROM attendance WHERE worker_id = ? AND date = ?', [entry.workerId, date]);
@@ -216,6 +223,8 @@ export async function updateAttendance(id: string, input: UpdateAttendanceInput)
   if (input.status !== undefined) {
     setClauses.push(`status = ?`);
     params.push(input.status);
+    setClauses.push(`food_allowance = ?`);
+    params.push(input.status === 'PRESENT' ? await getFoodAllowancePerDay() : 0);
   }
 
   if (input.checkIn !== undefined) {

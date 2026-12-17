@@ -54,6 +54,8 @@ interface WorkerEarnings {
   totalEntries: number;
   totalTons: number;
   totalEarnings: number;
+  totalFoodAllowance: number;
+  netEarnings: number;
   workingDays: number;
   byPartition?: Record<PartitionType, RoleShare>;
   entries: WorkEntryItem[];
@@ -269,7 +271,7 @@ export default function WorkerDetail() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         {[
           {
-            label: 'Total Earnings',
+            label: 'Gross Earnings',
             value: `₹${(earnings?.totalEarnings ?? 0).toLocaleString('en-IN')}`,
             icon: TrendingUp,
             color: 'indigo',
@@ -311,7 +313,7 @@ export default function WorkerDetail() {
       </div>
 
       {/* ─── Earnings by role ────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         {(['PRODUCTION', 'LOADING'] as const).map((role) => {
           const share = earnings?.byPartition?.[role];
           return (
@@ -338,14 +340,28 @@ export default function WorkerDetail() {
             </div>
           );
         })}
+        <div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-5">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="w-2 h-2 rounded-full bg-amber-500" />
+            <span className="text-sm font-semibold text-amber-700">Food Allowance</span>
+          </div>
+          <p className="text-2xl font-bold text-rose-600">
+            -₹{(earnings?.totalFoodAllowance ?? 0).toLocaleString('en-IN')}
+          </p>
+          <p className="text-xs text-amber-600/80 mt-1">
+            Deducted on present days
+          </p>
+        </div>
         <div className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-5">
           <div className="text-sm font-semibold text-indigo-700 mb-1">
-            Total wages
+            Net wages
           </div>
           <p className="text-2xl font-bold text-indigo-900">
-            ₹{(earnings?.totalEarnings ?? 0).toLocaleString('en-IN')}
+            ₹{(earnings?.netEarnings ?? 0).toLocaleString('en-IN')}
           </p>
-          <p className="text-xs text-indigo-500 mt-1">Both roles combined</p>
+          <p className="text-xs text-indigo-500 mt-1">
+            After food allowance deduction
+          </p>
         </div>
       </div>
 

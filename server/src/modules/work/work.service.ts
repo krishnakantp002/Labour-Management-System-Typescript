@@ -427,11 +427,35 @@ export async function getWorkerEarnings(workerId: string, startDate?: string, en
   }
 
   const s = summaryResult.rows[0];
+
+  // Food allowance deducted for present attendance days in the same range.
+  const foodConditions: string[] = ['a.worker_id = ?'];
+  const foodParams: unknown[] = [workerId];
+  if (startDate) {
+    foodConditions.push(`a.date >= ?`);
+    foodParams.push(startDate);
+  }
+  if (endDate) {
+    foodConditions.push(`a.date <= ?`);
+    foodParams.push(endDate);
+  }
+  const foodResult = await query<{ total: string }>(
+    `SELECT COALESCE(SUM(a.food_allowance), 0) AS total
+     FROM attendance a
+     WHERE ${foodConditions.join(' AND ')}`,
+    foodParams
+  );
+
+  const totalEarnings = parseFloat(s.total_amount);
+  const totalFoodAllowance = parseFloat(foodResult.rows[0]?.total || '0');
+
   return {
     workerId,
     totalEntries: parseInt(s.total_entries, 10),
     totalTons: parseFloat(s.total_tons),
-    totalEarnings: parseFloat(s.total_amount),
+    totalEarnings,
+    totalFoodAllowance,
+    netEarnings: parseFloat((totalEarnings - totalFoodAllowance).toFixed(2)),
     workingDays: parseInt(s.unique_workers, 10),
     byPartition,
     entries: entries.rows,

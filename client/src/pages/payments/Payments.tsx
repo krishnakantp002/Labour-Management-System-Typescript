@@ -21,6 +21,7 @@ interface PendingPayment {
   human_id: string; // The readable ID (e.g., WRK-001)
   name: string;
   total_earned: number;
+  food_deduction: number;
   total_paid: number;
   balance_due: number;
 }
@@ -87,6 +88,7 @@ export default function Payments() {
         human_id: w.worker_code,
         name: w.worker_name,
         total_earned: Number(w.total_earned),
+        food_deduction: Number(w.food_deduction || 0),
         total_paid: Number(w.total_paid),
         balance_due: Number(w.balance)
       })) as PendingPayment[];
@@ -283,6 +285,7 @@ export default function Payments() {
                 <tr className="border-b border-slate-100">
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm">Worker</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Total Earned</th>
+                  <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Food Deducted</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Total Paid</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Balance Due</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Action</th>
@@ -296,6 +299,9 @@ export default function Payments() {
                       <p className="text-xs text-slate-400 font-medium">{worker.human_id}</p>
                     </td>
                     <td className="py-4 px-4 text-right text-slate-600 font-medium">₹{worker.total_earned.toLocaleString('en-IN')}</td>
+                    <td className="py-4 px-4 text-right text-rose-600 font-medium">
+                      {worker.food_deduction > 0 ? `-₹${worker.food_deduction.toLocaleString('en-IN')}` : '₹0'}
+                    </td>
                     <td className="py-4 px-4 text-right text-slate-600 font-medium">₹{worker.total_paid.toLocaleString('en-IN')}</td>
                     <td className="py-4 px-4 text-right font-bold text-rose-600">₹{worker.balance_due.toLocaleString('en-IN')}</td>
                     <td className="py-4 px-4 text-right">
@@ -311,7 +317,7 @@ export default function Payments() {
                 ))}
                 {filteredPending.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-12 text-center text-slate-500">
+                    <td colSpan={6} className="py-12 text-center text-slate-500">
                       {pendingSearch ? (
                         <span>No workers matching "{pendingSearch}"</span>
                       ) : (

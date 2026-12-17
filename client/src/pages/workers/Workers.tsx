@@ -18,6 +18,7 @@ interface Worker {
   partition_type: PartitionType;
   partition_types?: PartitionType[];
   earnings?: { production: number; loading: number; total: number };
+  food_deduction?: number;
   today_attendance?: string;
   balance?: number;
 }
@@ -222,6 +223,7 @@ export default function Workers() {
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm">Status</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm">Today's Attendance</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Wages (₹)</th>
+                  <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Food Deducted (₹)</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Balance (₹)</th>
                   <th className="pb-3 pt-4 px-4 font-semibold text-slate-600 text-sm text-right">Actions</th>
                 </tr>
@@ -287,6 +289,13 @@ export default function Workers() {
                       )}
                     </td>
                     <td className="py-4 px-4 text-right">
+                      <span className={`font-medium ${Number(worker.food_deduction || 0) > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                        {Number(worker.food_deduction || 0) > 0
+                          ? `-₹${formatMoney(Number(worker.food_deduction || 0))}`
+                          : '₹0'}
+                      </span>
+                    </td>
+                    <td className="py-4 px-4 text-right">
                       <span className={`font-bold ${Number(worker.balance || 0) > 0 ? 'text-rose-600' : 'text-slate-600'}`}>
                         ₹{Number(worker.balance || 0).toLocaleString('en-IN')}
                       </span>
@@ -326,7 +335,7 @@ export default function Workers() {
                 ))}
                 {filteredWorkers.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-500">
+                    <td colSpan={10} className="py-12 text-center text-slate-500">
                       {partitionFilter === 'ALL'
                         ? 'No workers found.'
                         : `No workers found in the ${partitionLabel(partitionFilter)} partition.`}
@@ -503,7 +512,7 @@ export default function Workers() {
               This action cannot be undone.
             </p>
             <p className="text-xs text-slate-400 mt-2">
-              Workers with existing work records cannot be deleted — set them to INACTIVE instead.
+              This will also permanently delete the worker's attendance, work entries, payments, and extra payments.
             </p>
 
             {deleteError && (

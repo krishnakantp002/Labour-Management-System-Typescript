@@ -25,6 +25,7 @@ interface BalanceRow {
   worker_name: string;
   worker_code: string;
   total_earned: string;
+  food_deduction: string;
   total_paid: string;
   balance: string;
 }
@@ -179,6 +180,12 @@ export async function getWorkerPayments(workerId: string, startDate?: string, en
     [workerId]
   );
 
+  // Total food allowance deducted on present days (all time)
+  const food = await query<{ total: string }>(
+    'SELECT COALESCE(SUM(food_allowance), 0) AS total FROM attendance WHERE worker_id = ?',
+    [workerId]
+  );
+
   // Total paid (all time) — regular payments + extra payments
   const paid = await query<{ total: string }>(
     `SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE worker_id = ?), 0)
@@ -187,13 +194,15 @@ export async function getWorkerPayments(workerId: string, startDate?: string, en
   );
 
   const totalEarned = parseFloat(earned.rows[0].total);
+  const totalFoodAllowance = parseFloat(food.rows[0].total);
   const totalPaid = parseFloat(paid.rows[0].total);
 
   return {
     workerId,
     totalEarned,
+    totalFoodAllowance,
     totalPaid,
-    balance: parseFloat((totalEarned - totalPaid).toFixed(2)),
+    balance: parseFloat((totalEarned - totalFoodAllowance - totalPaid).toFixed(2)),
     payments: payments.rows,
   };
 }
@@ -207,8 +216,9 @@ export async function getPendingPayments() {
        w.name AS worker_name,
        w.worker_id AS worker_code,
        COALESCE(earned.total, 0) AS total_earned,
+       COALESCE(food.total, 0) AS food_deduction,
        COALESCE(paid.total, 0) + COALESCE(extra.total, 0) AS total_paid,
-       COALESCE(earned.total, 0) - COALESCE(paid.total, 0) - COALESCE(extra.total, 0) AS balance
+       COALESCE(earned.total, 0) - COALESCE(food.total, 0) - COALESCE(paid.total, 0) - COALESCE(extra.total, 0) AS balance
      FROM workers w
      LEFT JOIN (
        SELECT worker_id, SUM(amount) AS total
@@ -222,8 +232,12 @@ export async function getPendingPayments() {
        SELECT worker_id, SUM(amount) AS total
        FROM extra_payments GROUP BY worker_id
      ) extra ON extra.worker_id = w.id
+     LEFT JOIN (
+       SELECT worker_id, SUM(food_allowance) AS total
+       FROM attendance GROUP BY worker_id
+     ) food ON food.worker_id = w.id
      WHERE w.status = 'ACTIVE'
-       AND (COALESCE(earned.total, 0) - COALESCE(paid.total, 0) - COALESCE(extra.total, 0)) > 0
+       AND (COALESCE(earned.total, 0) - COALESCE(food.total, 0) - COALESCE(paid.total, 0) - COALESCE(extra.total, 0)) > 0
      ORDER BY balance DESC`
   );
 

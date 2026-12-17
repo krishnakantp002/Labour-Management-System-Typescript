@@ -11,6 +11,7 @@ interface WorkerSummary {
   days_present: number;
   total_tons: number;
   total_earned: number;
+  food_deduction: number;
   total_paid: number;
   pending_balance: number;
 }
@@ -45,7 +46,7 @@ export default function Reports() {
   const handleExportCSV = () => {
     if (!reportData.length) return;
     
-    const headers = ['Worker ID', 'Name', 'Days Present', 'Total Tons', 'Total Earned', 'Total Paid', 'Pending Balance'];
+    const headers = ['Worker ID', 'Name', 'Days Present', 'Total Tons', 'Total Earned', 'Food Deduction', 'Total Paid', 'Pending Balance'];
     const csvContent = [
       headers.join(','),
       ...reportData.map(row => [
@@ -54,6 +55,7 @@ export default function Reports() {
         row.days_present,
         row.total_tons,
         row.total_earned,
+        row.food_deduction,
         row.total_paid,
         row.pending_balance
       ].join(','))
@@ -141,6 +143,7 @@ export default function Reports() {
                   <th className="pb-3 pt-3 px-4 font-semibold text-slate-600 text-sm text-right">Days Present</th>
                   <th className="pb-3 pt-3 px-4 font-semibold text-slate-600 text-sm text-right">Total Tons</th>
                   <th className="pb-3 pt-3 px-4 font-semibold text-slate-600 text-sm text-right">Total Earned</th>
+                  <th className="pb-3 pt-3 px-4 font-semibold text-slate-600 text-sm text-right">Food Deduction</th>
                   <th className="pb-3 pt-3 px-4 font-semibold text-slate-600 text-sm text-right">Total Paid</th>
                   <th className="pb-3 pt-3 px-4 font-semibold text-slate-600 text-sm text-right rounded-tr-xl">Pending Balance</th>
                 </tr>
@@ -155,13 +158,14 @@ export default function Reports() {
                     <td className="py-4 px-4 text-right text-slate-700 font-medium">{row.days_present}</td>
                     <td className="py-4 px-4 text-right text-slate-700 font-medium">{Number(row.total_tons).toFixed(2)} t</td>
                     <td className="py-4 px-4 text-right text-indigo-600 font-medium">₹{Number(row.total_earned).toLocaleString('en-IN')}</td>
+                    <td className="py-4 px-4 text-right text-rose-600 font-medium">-₹{Number(row.food_deduction || 0).toLocaleString('en-IN')}</td>
                     <td className="py-4 px-4 text-right text-emerald-600 font-medium">₹{Number(row.total_paid).toLocaleString('en-IN')}</td>
                     <td className="py-4 px-4 text-right font-bold text-rose-600">₹{Number(row.pending_balance).toLocaleString('en-IN')}</td>
                   </tr>
                 ))}
                 {reportData.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-400">
+                    <td colSpan={7} className="py-12 text-center text-slate-400">
                       No data found for the selected date range.
                     </td>
                   </tr>
